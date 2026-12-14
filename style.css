@@ -135,6 +135,12 @@ select option {
 .menu-popover button {
   text-align: left;
 }
+.menu-popover hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
 .run-actions {
   margin-left: auto;
   min-width: 0;
@@ -143,6 +149,17 @@ select option {
   max-width: 150px;
   min-width: 0;
   color: var(--muted);
+}
+#settings {
+  flex: none;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-color: var(--line);
+  white-space: nowrap;
+}
+#settings span {
+  margin-right: 3px;
+  font-size: 15px;
 }
 #stop {
   color: #eb9f9e;
@@ -413,6 +430,12 @@ select option {
 .token-comment {
   color: #8e9eb5;
 }
+.token-field {
+  color: #8fc5f2;
+}
+.token-tag {
+  color: #d1a7f3;
+}
 .token-call {
   color: #a4d0ff;
 }
@@ -459,37 +482,21 @@ select option {
   color: #d2e5df;
   font: 12px/1.6 var(--mono);
 }
-.controls {
-  border-top: 1px solid var(--line);
-  padding: 5px 10px;
-  color: var(--muted);
-  font-size: 11px;
-  max-height: 55%;
-  overflow: auto;
-}
-.settings-body textarea {
-  min-height: 34px;
-  resize: vertical;
-  padding: 6px 8px;
-  border-radius: 4px;
-  background: #151a23;
-  border: 1px solid var(--line);
-  font: 12px var(--mono);
-}
-.controls {
-  color: var(--muted);
-  font-size: 11px;
-  max-height: 55%;
-  overflow: auto;
+#settings-dialog {
+  width: min(510px, 92vw);
 }
 .settings-body {
-  padding: 6px 0;
   display: grid;
-  gap: 6px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 .settings-body textarea {
-  display: block;
   width: 100%;
+  resize: vertical;
+}
+#settings-dialog input[type="checkbox"] {
+  width: auto;
+  margin: 0;
 }
 .check {
   display: inline-flex;
@@ -499,21 +506,59 @@ select option {
 input[type="checkbox"] {
   accent-color: var(--accent);
 }
-.command-preview {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  font: 12px var(--mono);
-  color: var(--accent);
+#command-dialog .actions {
+  margin-top: 14px;
 }
-.command-preview input {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 7px;
-  background: #151a23;
+.compiler-settings {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.compiler-settings h3 {
+  margin: 0;
+  font-size: 13px;
+}
+#compiler-version {
+  margin: 5px 0 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+#docs-dialog {
+  width: min(820px, 92vw);
+}
+#docs-page-label {
+  display: block;
+  margin-bottom: 8px;
+}
+#docs-page {
+  border-color: var(--line);
+}
+#docs-content {
+  max-height: 65vh;
+  overflow: auto;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  color: var(--text);
+  background: var(--workspace);
+  overflow-wrap: anywhere;
+  font: 14px/1.6 system-ui, sans-serif;
+}
+#docs-content h1 {
+  margin-top: 0;
+  font-size: 22px;
+}
+#docs-content a {
+  color: var(--accent);
+}
+#docs-content p {
+  color: inherit;
+}
+#docs-content pre {
+  overflow: auto;
+  padding: 10px;
+  background: var(--chrome);
+}
+#docs-dialog .actions {
+  margin-top: 12px;
 }
 .statusbar {
   display: flex;

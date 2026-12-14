@@ -1,0 +1,12 @@
+{
+  "name": "mufi-studio",
+  "private": true,
+  "scripts": {
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "esbuild": "0.28.2"
+  }
+}

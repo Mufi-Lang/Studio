@@ -27,6 +27,9 @@
             <button id="open-project">Open project backup</button>
             <button id="import-folder">Import folder</button>
             <button id="export-project">Export project</button>
+            <hr />
+            <button id="build-docs" disabled>Build Docs</button>
+            <button id="view-docs" disabled>View Docs</button>
           </div>
         </details>
         <input
@@ -38,6 +41,7 @@
         <input id="folder-input" type="file" webkitdirectory multiple hidden />
       </div>
       <div class="actions run-actions">
+        <button id="settings" title="Settings (Ctrl or Command + ,)" aria-label="Settings"><span aria-hidden="true">⚙</span> Settings</button>
         <select id="entry" aria-label="Run file" title="Run file"></select>
         <button id="stop" title="Stop execution" aria-label="Stop" disabled>
           ■
@@ -168,33 +172,6 @@ Run a script to see its output.</pre
             ><span>Shift+Enter for a new line</span>
           </footer>
         </section>
-        <details id="run-settings" class="controls">
-          <summary>Run settings</summary>
-          <div class="settings-body">
-            <label class="check"
-              ><input type="checkbox" id="full-stdlib" checked /> Full
-              stdlib</label
-            >
-            <div class="command-preview">
-              <span>$ mufiz</span
-              ><input
-                id="arguments"
-                aria-label="CLI arguments"
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="--docs"
-              />
-            </div>
-            <details>
-              <summary>Standard input</summary>
-              <textarea
-                id="stdin"
-                aria-label="Standard input"
-                placeholder="Text supplied to input() during a run"
-              ></textarea>
-            </details>
-          </div>
-        </details>
       </section>
     </main>
     <footer class="statusbar">
@@ -215,6 +192,45 @@ Run a script to see its output.</pre
         >
       </div>
     </footer>
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <div class="settings-body">
+        <label class="check">
+          <input type="checkbox" id="full-stdlib" checked />
+          Enable full standard library for runs and the REPL
+        </label>
+        <label for="stdin">Project standard input</label>
+        <textarea id="stdin" rows="4" placeholder="Text supplied to input()"></textarea>
+        <section class="compiler-settings" aria-labelledby="compiler-title">
+          <h3 id="compiler-title">Bundled compiler</h3>
+          <p id="compiler-version" role="status">Loading MufiZ version…</p>
+        </section>
+      </div>
+      <form class="actions" method="dialog">
+        <button autofocus>Done</button>
+      </form>
+    </dialog>
+    <dialog id="command-dialog" aria-labelledby="command-title">
+      <form id="cli-form">
+        <h2 id="command-title">Compiler command</h2>
+        <label for="arguments">MufiZ arguments</label>
+        <input id="arguments" spellcheck="false" autocomplete="off" placeholder="--help" required autofocus />
+        <div class="actions">
+          <button type="button" id="cancel-command">Cancel</button>
+          <button class="primary" type="submit">Run command</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="docs-dialog" aria-labelledby="docs-title">
+      <h2 id="docs-title">Project documentation</h2>
+      <label id="docs-page-label" hidden>
+        Page <select id="docs-page"></select>
+      </label>
+      <div id="docs-content" tabindex="0" aria-label="Generated documentation"></div>
+      <form class="actions" method="dialog">
+        <button>Close</button>
+      </form>
+    </dialog>
     <dialog id="delete-dialog" aria-labelledby="delete-title">
       <form id="delete-form">
         <h2 id="delete-title">Delete file</h2>

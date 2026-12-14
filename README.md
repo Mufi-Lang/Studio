@@ -1,10 +1,33 @@
 # Mufi Studio
 
-Mufi Studio runs MufiZ locally in your browser. The bundle includes the
+Mufi Studio runs MufiZ locally in your browser or as a desktop app. The bundle includes the
 MufiZ v0.11.0 WASI CLI and a persistent REPL module built from the same
-compiler and VM, using MufiZ commit `ce019cc` and Zig 0.17.1.
+compiler and VM, using Zig 0.17.1. The CLI includes MufiZ project documentation support.
 
-## Open locally
+## Desktop app
+
+The Tauri desktop app uses the system webview and bundles the same WASM CLI
+and REPL. Running scripts and evaluating REPL input work offline.
+
+Install Node.js, Rust, and the
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
+From this directory, run:
+
+```sh
+npm ci
+npm run desktop:dev
+npm run desktop:build
+```
+
+Packages are generated under `src-tauri/target/release/bundle`. The **Build
+desktop apps** workflow uploads an unsigned macOS app ZIP, Windows NSIS
+installer, and Linux `.deb`, `.rpm`, and `.AppImage` packages to GitHub Actions.
+
+Desktop projects are stored in the app's local storage. To move a project
+between the web and desktop apps, use **Export project** and **Open project**
+with the same `.mufiproject` file.
+
+## Open the web app locally
 
 From the directory containing this README, run:
 
@@ -47,12 +70,25 @@ show their stdout in Output. The toolbar Run button always runs the project entr
 | Analyze the active file | Ctrl/Command+Alt+B |
 | Open REPL | Ctrl/Command+Alt+E |
 | Toggle the bottom dock | Ctrl/Command+backtick |
-| Focus CLI arguments | Ctrl/Command+Shift+P |
+| Open Settings | Ctrl/Command+, |
+| Open compiler command | Ctrl/Command+Shift+P |
 
 Trace reports appear in **Output**. The browser discards the generated trace CSV.
 
-In **Run settings**, type arguments such as `--docs`, `--version`, or
-`--test-gen` into **CLI arguments** and press Enter.
+Open **Settings** to change the current project's standard input or full
+standard library setting and see the bundled MufiZ version and codename.
+**Build Docs** in the project menu runs `mufiz pm docs` with the open project's `mufi.zon` and
+`src/` files, then opens the generated overview and module pages.
+Use **View Docs** to reopen the last build for the current project. The desktop
+menus also offer **Run → Build Docs** and **View → View Project Docs**. Built pages are kept for the current
+Studio session. The editor highlights ZON manifests such as
+`mufi.zon`.
+
+Open **Compiler Command** with Ctrl/Command+Shift+P to run other CLI arguments.
+The toolbar Run button runs the selected entry file.
+
+The desktop app lists shortcuts in the **File**, **Edit**, **View**, and
+**Run** menus. On macOS, **Settings** is in the **Mufi Studio** menu.
 
 ## REPL
 
@@ -68,7 +104,7 @@ reloading the page also resets live variables. Project files and log output
 persist.
 
 The browser provides virtual files and preloaded standard input. The bundled
-CLI does not dispatch package-manager commands. Host OS networking and direct
+CLI supports `pm docs` in the virtual workspace. Host OS networking and direct
 access to files on the computer are outside the browser runtime.
 
 ## Rebuild the WebAssembly modules
@@ -81,7 +117,7 @@ vendored with its licenses.
 
 ## Branding
 
-The header logo and favicon are the original dark-background assets from the
+The header logo, favicon, and desktop app icon use the original Mufi-lang branding from the
 [Mufi-lang Branding repository](https://github.com/Mufi-Lang/Branding).
 Mufi-lang project artwork is distributed under
 [CC BY-SA 4.0](./assets/branding/LICENSE).

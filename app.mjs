@@ -1,9 +1,20 @@
+import { createWorker } from "./create-worker.mjs";
 import { isGeneratedTrace, normalizePath, traceFile } from "./runtime.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const editor = $("#editor");
 const runtimeStatus = $("#runtime-status");
+const settingsDialog = $("#settings-dialog");
+const commandDialog = $("#command-dialog");
 const argumentField = $("#arguments");
+const docsDialog = $("#docs-dialog");
+const buildDocsButton = $("#build-docs");
+const viewDocsButton = $("#view-docs");
+const docsPage = $("#docs-page");
+const docsContent = $("#docs-content");
+const projectDocs = new Map();
+let buildingDocs = false;
+const stdinField = $("#stdin");
 const runButton = $("#run");
 const stopButton = $("#stop");
 const projectPicker = $("#projects");
@@ -63,7 +74,7 @@ let entry = "main.mufi";
 let projectStdin = "";
 let pendingDelete;
 let deletedFile;
-let module, replModule, worker, replWorker, timeout, started;
+let wasm, replWasm, worker, replWorker, timeout, started;
 let activeTab = "output";
 let outputFromLog = true;
 
@@ -122,6 +133,7 @@ function save() {
     active,
     entry,
     stdin: projectStdin,
+    fullStdlib: fullStdlib.checked,
     tabs: openFiles,
   });
   try {
@@ -146,6 +158,7 @@ function chooseProject(id) {
   resetRepl();
   deletedFile = null;
   projectId = id;
+  viewDocsButton.disabled = !projectDocs.has(id);
   files = new Map(project.files);
   if (isGeneratedTrace(files.get(traceFile))) files.delete(traceFile);
   const available = workspaceFiles();
@@ -153,10 +166,11 @@ function chooseProject(id) {
   collapsedFolders = new Set();
   entry = project.entry;
   projectStdin = project.stdin || "";
-  $("#stdin").value = projectStdin;
+  stdinField.value = projectStdin;
+  fullStdlib.checked = project.fullStdlib !== false;
   replSource.value = "";
-  outputs = { stdout: "", stderr: "" };
   argumentField.value = "";
+  outputs = { stdout: "", stderr: "" };
   projectPicker.replaceChildren(
     ...Array.from(projects, ([key, value]) => new Option(value.name, key)),
   );
@@ -189,13 +203,16 @@ function addProject(name, imported, config = {}) {
         throw new Error(`File conflicts with a folder: ${path}`);
     }
   }
-  const id = crypto.randomUUID();
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
   projects.set(id, {
     name,
     files: [...paths],
     entry: config.entry || manifestEntry(paths),
     active: config.active || config.entry || manifestEntry(paths),
     stdin: typeof config.stdin === "string" ? config.stdin : "",
+    fullStdlib: config.fullStdlib !== false,
   });
   chooseProject(id);
 }
@@ -241,10 +258,8 @@ const fileActions = {
 function command(action) {
   if (action === "custom") {
     const args = splitArguments(argumentField.value);
-    if (
-      args.some((arg) => ["-r", "--run", "--repl"].includes(arg)) &&
-      !args.includes("--output-file")
-    )
+    if (args.some((arg) => ["-r", "--run"].includes(arg)) &&
+        !args.includes("--output-file"))
       args.push("--output-file", "log.txt");
     return args;
   }
@@ -272,19 +287,26 @@ function updateEntry() {
 
 const tokenPattern =
   /\/\/[^\n]*|"(?:\\[^]|[^"\\])*"?|\b(?:fun|var|const|if|else|for|while|return|import|from|as|pub|class|self|super|true|false|nil|sym|break|continue)\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][\w]*(?=\s*\()/g;
+const zonTokenPattern =
+  /(?<comment>\/\/[^\r\n]*)|(?<string>\\\\[^\r\n]*|"(?:\\[^]|[^"\\\r\n])*"?|'(?:\\[^]|[^'\\\r\n])*')|(?<field>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*")(?=\s*=))|(?<tag>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*"))|(?<keyword>\b(?:true|false|null|inf|nan)\b)|(?<number>-?\b(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]?[\d_]+)?|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?)\b)/g;
+let highlightedZon = false;
 let highlighted = null;
 function updateHighlight() {
   const layer = $("#highlight");
   const source = editor.value;
-  if (source !== highlighted) {
+  const zon = active?.toLowerCase().endsWith(".zon") ?? false;
+  if (source !== highlighted || zon !== highlightedZon) {
     highlighted = source;
+    highlightedZon = zon;
     const fragment = document.createDocumentFragment();
     let offset = 0;
-    for (const match of source.matchAll(tokenPattern)) {
+    for (const match of source.matchAll(zon ? zonTokenPattern : tokenPattern)) {
       const token = match[0];
       fragment.append(source.slice(offset, match.index));
       const span = document.createElement("span");
-      span.className = token.startsWith("//")
+      span.className = zon
+        ? `token-${Object.keys(match.groups).find((name) => match.groups[name] !== undefined)}`
+        : token.startsWith("//")
         ? "token-comment"
         : token.startsWith('"')
           ? "token-string"
@@ -509,6 +531,7 @@ const lockedControls = [
   "#clear",
   "#reset-repl",
   "#send-repl",
+  "#settings",
 ];
 
 function endRun(keepRepl = false) {
@@ -518,7 +541,7 @@ function endRun(keepRepl = false) {
     if (worker === replWorker) replWorker = null;
   }
   worker = null;
-  runButton.disabled = !module;
+  runButton.disabled = !wasm;
   stopButton.disabled = true;
   editor.readOnly = false;
   replSource.readOnly = false;
@@ -544,7 +567,7 @@ function fail(message) {
 }
 
 function run(action = "run") {
-  if (!module || worker) return;
+  if (!wasm || worker) return;
   if (action === "run" && !entry) {
     fail("Add a .mufi file to this project first.");
     return;
@@ -560,18 +583,20 @@ function run(action = "run") {
     fail(error.message);
     return;
   }
-  if (args[0] === "pm") {
-    fail(
-      "Package manager commands are not dispatched by the current MufiZ CLI.",
-    );
+  if (args.length === 2 && args[0] === "pm" && args[1] === "docs") {
+    void buildDocs();
     return;
   }
-  const repl = args.includes("--repl");
-  if (repl && action !== "repl") {
+  if (args[0] === "pm") {
+    fail("Studio supports pm docs.");
+    return;
+  }
+  const repl = action === "repl";
+  if (!repl && args.includes("--repl")) {
     openRepl();
     return;
   }
-  if (repl && !replModule) {
+  if (repl && !replWasm) {
     fail("The REPL WebAssembly module could not be loaded.");
     return;
   }
@@ -595,8 +620,8 @@ function run(action = "run") {
   setDock(true);
   selectTab(repl ? "repl" : "output");
   started = performance.now();
-  if (repl) replWorker ??= new Worker("./worker.mjs", { type: "module" });
-  worker = repl ? replWorker : new Worker("./worker.mjs", { type: "module" });
+  if (repl) replWorker ??= createWorker();
+  worker = repl ? replWorker : createWorker();
   runButton.disabled = true;
   stopButton.disabled = false;
   editor.readOnly = true;
@@ -649,7 +674,7 @@ function run(action = "run") {
     if (repl) $("#repl-status").textContent = $("#result").textContent;
   };
   worker.postMessage({
-    module: repl ? replModule : module,
+    wasm: repl ? replWasm : wasm,
     repl,
     args,
     source,
@@ -679,15 +704,68 @@ editor.addEventListener("keydown", (event) => {
     editor.dispatchEvent(new Event("input"));
   }
 });
+function openSettings() {
+  if (!worker && !document.querySelector("dialog[open]"))
+    settingsDialog.showModal();
+}
+
+$("#settings").onclick = openSettings;
+
+window.addEventListener("studio-menu", ({ detail }) => {
+  if (detail === "settings") {
+    openSettings();
+    return;
+  }
+  if (document.querySelector("dialog[open]")) return;
+  switch (detail) {
+    case "build-docs":
+      void buildDocs();
+      break;
+    case "view-docs":
+      viewProjectDocs();
+      break;
+    case "command":
+      openCommand();
+      break;
+    case "new-project":
+      $("#new-project").click();
+      break;
+    case "new-file":
+      $("#new-file").click();
+      break;
+    case "run":
+      run();
+      break;
+    case "stop":
+      stopButton.click();
+      break;
+    case "format":
+    case "trace":
+    case "analyze":
+      run(detail);
+      break;
+    case "repl":
+      openRepl();
+      break;
+    case "toggle-output":
+      toggleDock();
+      break;
+  }
+});
+
 document.addEventListener("keydown", (event) => {
   if (
+    document.documentElement.hasAttribute("data-native-menus") ||
     !(event.ctrlKey || event.metaKey) ||
     event.isComposing ||
     document.querySelector("dialog[open]")
   )
     return;
   const key = event.key.toLowerCase();
-  if (key === "`") {
+  if (key === ",") {
+    event.preventDefault();
+    openSettings();
+  } else if (key === "`") {
     event.preventDefault();
     toggleDock();
   } else if (key === "enter") {
@@ -707,17 +785,16 @@ document.addEventListener("keydown", (event) => {
     openRepl();
   } else if (event.shiftKey && (key === "p" || event.code === "KeyP")) {
     event.preventDefault();
-    setDock(true);
-    $("#run-settings").open = true;
-    argumentField.focus();
+    openCommand();
   }
 });
 
 fullStdlib.onchange = () => {
   resetRepl();
+  save();
 };
-$("#stdin").oninput = () => {
-  projectStdin = $("#stdin").value;
+stdinField.oninput = () => {
+  projectStdin = stdinField.value;
   save();
 };
 $("#repl-form").onsubmit = (event) => {
@@ -737,12 +814,18 @@ $("#reset-repl").onclick = () => {
   $("#repl-status").textContent = "Session reset";
   replSource.focus();
 };
-argumentField.onkeydown = (event) => {
-  if (event.key !== "Enter") return;
+function openCommand() {
+  if (wasm && !worker && !document.querySelector("dialog[open]"))
+    commandDialog.showModal();
+}
+
+$("#cancel-command").onclick = () => commandDialog.close();
+$("#cli-form").onsubmit = (event) => {
   event.preventDefault();
-  event.stopPropagation();
+  commandDialog.close();
   run("custom");
 };
+
 runButton.onclick = () => run("run");
 stopButton.onclick = () => stop("Stopped");
 for (const button of document.querySelectorAll("[data-tab]"))
@@ -935,24 +1018,153 @@ $("#folder-input").onchange = async (event) => {
   }
 };
 chooseProject(projectId);
-async function loadModule(filename) {
+async function loadWasm(filename) {
   const response = await fetch(filename);
   if (!response.ok)
     throw new Error(`Could not load ${filename} (HTTP ${response.status}).`);
-  return WebAssembly.compile(await response.arrayBuffer());
+  const bytes = await response.arrayBuffer();
+  if (!WebAssembly.validate(bytes))
+    throw new Error(`Invalid WebAssembly in ${filename}.`);
+  return bytes;
 }
-const replLoading = loadModule("./repl.wasm")
+function compilerTask(args, inputFiles = {}) {
+  return new Promise((resolve, reject) => {
+    const task = createWorker();
+    const timer = setTimeout(() => {
+      task.terminate();
+      reject(new Error("The compiler took too long to respond."));
+    }, 12000);
+    task.onmessage = ({ data }) => {
+      clearTimeout(timer);
+      task.terminate();
+      const text = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
+      if (data.code === 0) resolve({ text, files: data.files });
+      else reject(new Error(data.error || text || "The compiler returned no output."));
+    };
+    task.onerror = (event) => {
+      clearTimeout(timer);
+      task.terminate();
+      reject(new Error(event.message || "The compiler worker failed."));
+    };
+    task.postMessage({ wasm, args, files: inputFiles });
+  });
+}
+
+function openDocs() {
+  if (!docsDialog.open) docsDialog.showModal();
+}
+
+const docsTags = new Set([
+  "A", "ARTICLE", "B", "BR", "CODE", "DD", "DIV", "DL", "DT", "EM",
+  "H1", "H2", "H3", "H4", "HR", "I", "LI", "OL", "P", "PRE", "SECTION",
+  "SPAN", "STRONG", "TABLE", "TBODY", "TD", "TH", "THEAD", "TR", "UL",
+]);
+
+function showDocsPage(path) {
+  const pages = projectDocs.get(projectId);
+  const template = document.createElement("template");
+  template.innerHTML = pages.get(path);
+  const main = template.content.querySelector("main");
+  if (!main) {
+    docsContent.textContent = "The generated page has no documentation content.";
+    return;
+  }
+  // Project comments can contain HTML. Copy only passive documentation markup.
+  function copyNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.data);
+    if (!docsTags.has(node.tagName)) return document.createDocumentFragment();
+    const copy = document.createElement(node.tagName.toLowerCase());
+    if (node.id) copy.id = `doc-${node.id}`;
+    if (node.tagName === "A") {
+      const href = node.getAttribute("href") || "";
+      const page = `docs/${href}`;
+      if (pages.has(page) || href.startsWith("#")) {
+        copy.href = "#";
+        copy.onclick = (event) => {
+          event.preventDefault();
+          if (href.startsWith("#")) {
+            document.getElementById(`doc-${href.slice(1)}`)?.scrollIntoView();
+          } else {
+            docsPage.value = page;
+            showDocsPage(page);
+          }
+        };
+      }
+    }
+    copy.append(...Array.from(node.childNodes, copyNode));
+    return copy;
+  }
+  docsContent.replaceChildren(...Array.from(main.childNodes, copyNode));
+  docsContent.scrollTop = 0;
+}
+
+function viewProjectDocs() {
+  const pages = projectDocs.get(projectId);
+  if (!pages) return;
+  docsPage.replaceChildren(
+    ...Array.from(pages.keys(), (path) =>
+      new Option(path === "docs/index.html" ? "Overview" : path.slice(5, -5), path),
+    ),
+  );
+  docsPage.value = "docs/index.html";
+  $("#docs-page-label").hidden = false;
+  showDocsPage(docsPage.value);
+  openDocs();
+}
+
+async function buildDocs() {
+  if (!wasm || buildingDocs) return;
+  buildingDocs = true;
+  buildDocsButton.disabled = true;
+  const id = projectId;
+  $("#docs-page-label").hidden = true;
+  docsContent.textContent = "Building project documentation…";
+  openDocs();
+  const sources = Object.fromEntries(
+    [...files].filter(([path]) => path === "mufi.zon" || path.startsWith("src/")),
+  );
+  try {
+    const result = await compilerTask(["pm", "docs"], sources);
+    const pages = new Map(
+      Object.entries(result.files || {}).filter(([path]) =>
+        path.startsWith("docs/") && path.endsWith(".html"),
+      ),
+    );
+    if (!pages.has("docs/index.html"))
+      throw new Error("The compiler did not generate docs/index.html.");
+    projectDocs.set(id, pages);
+    if (projectId === id && docsDialog.open) viewProjectDocs();
+  } catch (error) {
+    if (projectId === id) docsContent.textContent = error.message;
+  } finally {
+    buildingDocs = false;
+    buildDocsButton.disabled = false;
+    viewDocsButton.disabled = !projectDocs.has(projectId);
+  }
+}
+
+buildDocsButton.onclick = buildDocs;
+viewDocsButton.onclick = viewProjectDocs;
+docsPage.onchange = () => showDocsPage(docsPage.value);
+
+const replLoading = loadWasm("./repl.wasm")
   .then((value) => {
-    replModule = value;
+    replWasm = value;
   })
   .catch(() => {});
 try {
-  module = await loadModule("./mufiz.wasm");
+  wasm = await loadWasm("./mufiz.wasm");
+  buildDocsButton.disabled = false;
+  void compilerTask(["--version"]).then(
+    ({ text }) => { $("#compiler-version").textContent = text || "Version unavailable"; },
+    () => { $("#compiler-version").textContent = "Version unavailable"; },
+  );
   runtimeStatus.classList.add("ready");
   runtimeStatus.lastElementChild.textContent = "WASM ready";
   await replLoading;
   runButton.disabled = false;
 } catch (error) {
+  $("#compiler-version").textContent = "Compiler unavailable";
   runtimeStatus.classList.add("failed");
   runtimeStatus.lastElementChild.textContent = "WASM unavailable";
   outputs.stderr = error.message;
