@@ -1,7 +1,13 @@
-name: Build desktop apps
+name: Desktop builds and next release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -49,3 +55,56 @@ jobs:
             src-tauri/target/release/bundle/rpm/*.rpm
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mufi-studio-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          assets=()
+          for extension in zip exe deb rpm AppImage; do
+            matches=()
+            while IFS= read -r -d '' asset; do
+              matches+=("$asset")
+            done < <(find release-assets -type f -name "*.$extension" -print0)
+            if (( ${#matches[@]} != 1 )); then
+              echo "::error::Expected one .$extension package, found ${#matches[@]}"
+              exit 1
+            fi
+            assets+=("${matches[0]}")
+          done
+
+          tag="next-experimental-$GITHUB_RUN_NUMBER"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" "${assets[@]}" \
+              --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Mufi Studio Next (build $GITHUB_RUN_NUMBER)" \
+              --notes "Experimental desktop build from commit \`$GITHUB_SHA\`. Includes macOS, Windows, and Linux packages."
+          fi
+      - name: Remove previous experimental releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.prerelease and (.draft | not)) | .tag_name')
+          while IFS= read -r tag; do
+            if [[ "$tag" =~ ^next-experimental-([1-9][0-9]*)$ ]] &&
+               (( BASH_REMATCH[1] < GITHUB_RUN_NUMBER )); then
+              gh release delete "$tag" --cleanup-tag --yes
+            fi
+          done <<< "$releases"

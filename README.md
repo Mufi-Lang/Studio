@@ -19,9 +19,11 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-Packages are generated under `src-tauri/target/release/bundle`. The **Build
-desktop apps** workflow uploads an unsigned macOS app ZIP, Windows NSIS
-installer, and Linux `.deb`, `.rpm`, and `.AppImage` packages to GitHub Actions.
+Packages are generated under `src-tauri/target/release/bundle`. Each push to
+`main` builds a macOS app ZIP, a Windows NSIS installer, and Linux `.deb`,
+`.rpm`, and `.AppImage` packages. After all builds pass, GitHub Actions
+publishes them as a `next-experimental-<run number>` prerelease and removes
+older experimental releases. Manual runs upload the packages as artifacts.
 
 Desktop projects are stored in the app's local storage. To move a project
 between the web and desktop apps, use **Export project** and **Open project**
