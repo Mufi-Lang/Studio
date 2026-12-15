@@ -25,6 +25,13 @@ Packages are generated under `src-tauri/target/release/bundle`. Each push to
 publishes them as a `next-experimental-<run number>` prerelease and removes
 older experimental releases. Manual runs upload the packages as artifacts.
 
+For macOS distribution, configure the `APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
+`APPLE_PASSWORD`, and `APPLE_TEAM_ID` repository secrets. Use a Developer ID
+Application certificate and an app-specific password. The workflow verifies
+the stapled notarization ticket before archiving. Without credentials, it
+produces a local test build. See [Tauri's macOS signing guide](https://v2.tauri.app/distribute/sign/macos/).
+
 Desktop projects are stored in the app's local storage. To move a project
 between the web and desktop apps, use **Export project** and **Open project**
 with the same `.mufiproject` file.
@@ -91,6 +98,14 @@ The toolbar Run button runs the selected entry file.
 
 The desktop app lists shortcuts in the **File**, **Edit**, **View**, and
 **Run** menus. On macOS, **Settings** is in the **Mufi Studio** menu.
+
+## Autocomplete
+
+While editing a `.mufi` file, type a keyword or standard-library function
+prefix, or press **Ctrl+Space** to ask for suggestions. Use **↑/↓** to select,
+**Enter** or **Tab** to insert, and **Esc** to dismiss. Function suggestions
+show signatures and descriptions from the bundled compiler and follow the
+project's full standard library setting.
 
 ## REPL
 

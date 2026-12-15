@@ -91,11 +91,17 @@
             <textarea
               id="editor"
               aria-label="File editor"
+              aria-autocomplete="list"
+              aria-controls="completion-list"
               spellcheck="false"
               autocapitalize="off"
               autocomplete="off"
               wrap="off"
             ></textarea>
+            <div id="completions" hidden>
+              <div id="completion-list" role="listbox" aria-label="Code completions"></div>
+              <div id="completion-description" hidden></div>
+            </div>
           </div>
         </div>
       </section>

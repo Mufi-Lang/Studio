@@ -1,8 +1,21 @@
+import {
+  completionRange,
+  keywords,
+  matchCompletions,
+  readStdlibCompletions,
+} from "./completions.mjs";
 import { createWorker } from "./create-worker.mjs";
 import { isGeneratedTrace, normalizePath, traceFile } from "./runtime.mjs";
 
 const $ = (selector) => document.querySelector(selector);
 const editor = $("#editor");
+const completionPopup = $("#completions");
+const completionList = $("#completion-list");
+const completionDescription = $("#completion-description");
+let coreCompletions = new Map();
+let fullCompletions = new Map();
+let completion;
+let insertingCompletion = false;
 const runtimeStatus = $("#runtime-status");
 const settingsDialog = $("#settings-dialog");
 const commandDialog = $("#command-dialog");
@@ -285,8 +298,10 @@ function updateEntry() {
   entryPicker.disabled = Boolean(worker) || !entry;
 }
 
-const tokenPattern =
-  /\/\/[^\n]*|"(?:\\[^]|[^"\\])*"?|\b(?:fun|var|const|if|else|for|while|return|import|from|as|pub|class|self|super|true|false|nil|sym|break|continue)\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][\w]*(?=\s*\()/g;
+const tokenPattern = new RegExp(
+  String.raw`\/\/[^\n]*|"(?:\\[^]|[^"\\])*"?|\b(?:${[...keywords].join("|")})\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][\w]*(?=\s*\()`,
+  "g",
+);
 const zonTokenPattern =
   /(?<comment>\/\/[^\r\n]*)|(?<string>\\\\[^\r\n]*|"(?:\\[^]|[^"\\\r\n])*"?|'(?:\\[^]|[^'\\\r\n])*')|(?<field>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*")(?=\s*=))|(?<tag>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*"))|(?<keyword>\b(?:true|false|null|inf|nan)\b)|(?<number>-?\b(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]?[\d_]+)?|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?)\b)/g;
 let highlightedZon = false;
@@ -304,19 +319,14 @@ function updateHighlight() {
       const token = match[0];
       fragment.append(source.slice(offset, match.index));
       const span = document.createElement("span");
-      span.className = zon
-        ? `token-${Object.keys(match.groups).find((name) => match.groups[name] !== undefined)}`
-        : token.startsWith("//")
-        ? "token-comment"
-        : token.startsWith('"')
-          ? "token-string"
-          : /^\d/.test(token)
-            ? "token-number"
-            : /^(fun|var|const|if|else|for|while|return|import|from|as|pub|class|self|super|true|false|nil|sym|break|continue)$/.test(
-                  token,
-                )
-              ? "token-keyword"
-              : "token-call";
+      if (zon) span.className = `token-${Object.keys(match.groups).find(
+        (name) => match.groups[name] !== undefined,
+      )}`;
+      else if (token.startsWith("//")) span.className = "token-comment";
+      else if (token.startsWith('"')) span.className = "token-string";
+      else if (/^\d/.test(token)) span.className = "token-number";
+      else if (keywords.has(token)) span.className = "token-keyword";
+      else span.className = "token-call";
       span.textContent = token;
       fragment.append(span);
       offset = match.index + token.length;
@@ -458,7 +468,10 @@ function selectFile(name) {
   const contents = name === null ? "" : files.get(name);
   const changed = name !== active || editor.value !== contents;
   active = name;
-  if (changed) editor.value = contents;
+  if (changed) {
+    closeCompletions();
+    editor.value = contents;
+  }
   editor.disabled = !active;
   $("#download").disabled = !active;
   $("#filename").textContent = active
@@ -624,6 +637,7 @@ function run(action = "run") {
   worker = repl ? replWorker : createWorker();
   runButton.disabled = true;
   stopButton.disabled = false;
+  closeCompletions();
   editor.readOnly = true;
   replSource.readOnly = true;
   for (const selector of lockedControls) $(selector).disabled = true;
@@ -684,15 +698,153 @@ function run(action = "run") {
   });
 }
 
-editor.addEventListener("input", () => {
+function closeCompletions() {
+  completion = undefined;
+  completionPopup.hidden = true;
+  editor.removeAttribute("aria-activedescendant");
+}
+
+function positionCompletions() {
+  const layer = $("#highlight");
+  const bounds = layer.getBoundingClientRect();
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let offset = editor.selectionStart;
+  let node = walker.nextNode();
+  while (node && offset >= node.length) {
+    offset -= node.length;
+    node = walker.nextNode();
+  }
+  if (!node) return closeCompletions();
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.collapse(true);
+  const caret = range.getBoundingClientRect();
+  if (caret.bottom < bounds.top || caret.top > bounds.bottom ||
+      caret.left < bounds.left || caret.left > bounds.right)
+    return closeCompletions();
+
+  const width = completionPopup.offsetWidth;
+  const height = completionPopup.offsetHeight;
+  completionPopup.style.left = `${Math.max(0, Math.min(
+    caret.left - bounds.left, bounds.width - width,
+  ))}px`;
+  completionPopup.style.top = `${Math.max(0,
+    caret.bottom + height <= bounds.bottom
+      ? caret.bottom - bounds.top
+      : caret.top - bounds.top - height,
+  )}px`;
+}
+
+function selectCompletion(index) {
+  completion.index = index;
+  for (const [i, option] of Array.from(completionList.children).entries())
+    option.setAttribute("aria-selected", String(i === index));
+  editor.setAttribute("aria-activedescendant", `completion-${index}`);
+  const { description } = completion.matches[index];
+  completionDescription.textContent = description || "";
+  completionDescription.hidden = !description;
+  positionCompletions();
+}
+
+function showCompletions(explicit = false) {
+  if (!active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
+      editor.selectionStart !== editor.selectionEnd)
+    return closeCompletions();
+
+  const range = completionRange(editor.value, editor.selectionStart, explicit);
+  if (!range) return closeCompletions();
+  const functions = fullStdlib.checked ? fullCompletions : coreCompletions;
+  const matches = matchCompletions(range.prefix, functions);
+  if (!matches.length || (!explicit && matches.length === 1 &&
+      !matches[0].signature && matches[0].name === range.prefix))
+    return closeCompletions();
+
+  completion = { range, matches, index: 0 };
+  completionList.replaceChildren(...matches.map((entry, index) => {
+    const option = document.createElement("div");
+    option.id = `completion-${index}`;
+    option.setAttribute("role", "option");
+    const label = document.createElement("span");
+    label.className = "completion-signature";
+    label.textContent = entry.signature || entry.name;
+    const kind = document.createElement("span");
+    kind.className = "completion-kind";
+    kind.textContent = entry.module || "keyword";
+    option.append(label, kind);
+    option.onpointerdown = (event) => event.preventDefault();
+    option.onclick = () => acceptCompletion(index);
+    return option;
+  }));
+  completionPopup.hidden = false;
+  selectCompletion(0);
+}
+
+function acceptCompletion(index) {
+  if (!completion || editor.readOnly) return;
+  const { matches, range } = completion;
+  const entry = matches[index];
+  const addParens = entry.signature && !/^\s*\(/.test(editor.value.slice(range.to));
+  const text = addParens ? `${entry.name}()` : entry.name;
+  closeCompletions();
+  insertingCompletion = true;
+  editor.setSelectionRange(range.from, range.to);
+  // Use the native edit command when available so autocomplete participates in Undo.
+  if (!document.execCommand("insertText", false, text)) {
+    editor.setRangeText(text, range.from, range.to, "end");
+    editor.dispatchEvent(new Event("input"));
+  }
+  if (addParens && !entry.signature.startsWith(`${entry.name}()`)) {
+    const inside = range.from + entry.name.length + 1;
+    editor.setSelectionRange(inside, inside);
+  }
+  insertingCompletion = false;
+  updatePosition();
+}
+
+editor.addEventListener("input", (event) => {
   if (!active) return;
   files.set(active, editor.value);
   save();
   updatePosition();
+  if (insertingCompletion) return;
+  if (event.isComposing) closeCompletions();
+  else showCompletions();
 });
+editor.addEventListener("compositionend", () => showCompletions());
+for (const event of ["click", "blur"]) editor.addEventListener(event, closeCompletions);
 for (const event of ["click", "keyup", "select", "scroll"])
   editor.addEventListener(event, updatePosition);
+editor.addEventListener("scroll", () => {
+  if (completion) positionCompletions();
+});
+window.addEventListener("resize", closeCompletions);
 editor.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.ctrlKey && event.code === "Space") {
+    event.preventDefault();
+    showCompletions(true);
+    return;
+  }
+  if (completion && !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)) {
+    const { index, matches } = completion;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      selectCompletion((index + matches.length + (event.key === "ArrowDown" ? 1 : -1)) % matches.length);
+      return;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      acceptCompletion(index);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeCompletions();
+      return;
+    }
+  }
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+    closeCompletions();
   if (event.key === "Tab" && !event.shiftKey && !editor.readOnly) {
     event.preventDefault();
     editor.setRangeText(
@@ -1158,6 +1310,20 @@ try {
   void compilerTask(["--version"]).then(
     ({ text }) => { $("#compiler-version").textContent = text || "Version unavailable"; },
     () => { $("#compiler-version").textContent = "Version unavailable"; },
+  );
+  void compilerTask(["--docs"]).then(
+    ({ text }) => {
+      coreCompletions = readStdlibCompletions(text);
+      if (completion && !fullStdlib.checked) showCompletions();
+    },
+    () => {},
+  );
+  void compilerTask(["--docs", "--full-stdlib"]).then(
+    ({ text }) => {
+      fullCompletions = readStdlibCompletions(text);
+      if (completion && fullStdlib.checked) showCompletions();
+    },
+    () => {},
   );
   runtimeStatus.classList.add("ready");
   runtimeStatus.lastElementChild.textContent = "WASM ready";

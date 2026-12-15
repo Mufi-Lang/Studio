@@ -414,6 +414,46 @@ select option {
   caret-color: #f1faf8;
   outline: none;
 }
+#completions {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  max-width: min(500px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--chrome);
+  box-shadow: 0 8px 22px #080c1380;
+  overflow: hidden;
+}
+#completion-list [role="option"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+#completion-list [role="option"][aria-selected="true"],
+#completion-list [role="option"]:hover {
+  background: #303b4c;
+}
+.completion-signature {
+  overflow: hidden;
+  font: 12px/1.5 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.completion-kind {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+#completion-description {
+  border-top: 1px solid var(--line);
+  padding: 6px 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
 #editor::selection {
   background: #76a8d455;
   color: transparent;
