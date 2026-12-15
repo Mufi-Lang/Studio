@@ -331,7 +331,8 @@ function updateHighlight() {
       fragment.append(span);
       offset = match.index + token.length;
     }
-    fragment.append(source.slice(offset), "\n");
+    // Keep an invisible glyph so WebKit and Chromium can measure the final caret.
+    fragment.append(source.slice(offset) + "\u200b");
     layer.replaceChildren(fragment);
   }
   layer.scrollTop = editor.scrollTop;
@@ -710,7 +711,9 @@ function positionCompletions() {
   const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
   let offset = editor.selectionStart;
   let node = walker.nextNode();
-  while (node && offset >= node.length) {
+  // At a token boundary, prefer the preceding text unless it ends on a new line.
+  while (node && (offset > node.length ||
+      (offset === node.length && (!node.length || node.data.endsWith("\n"))))) {
     offset -= node.length;
     node = walker.nextNode();
   }
