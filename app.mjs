@@ -1,3 +1,5 @@
+import { cleanDiagnosticText, diagnosticPath, diagnosticRange, parseDiagnostics } from "./diagnostics.mjs";
+import { activeCall, createProjectIndex } from "./project-symbols.mjs";
 import {
   completionRange,
   keywords,
@@ -10,6 +12,8 @@ import { isGeneratedTrace, normalizePath, traceFile } from "./runtime.mjs";
 const $ = (selector) => document.querySelector(selector);
 const editor = $("#editor");
 const completionPopup = $("#completions");
+const signatureHelp = $("#signature-help");
+const projectSymbols = createProjectIndex();
 const completionList = $("#completion-list");
 const completionDescription = $("#completion-description");
 let coreCompletions = new Map();
@@ -271,9 +275,12 @@ const fileActions = {
 function command(action) {
   if (action === "custom") {
     const args = splitArguments(argumentField.value);
-    if (args.some((arg) => ["-r", "--run"].includes(arg)) &&
-        !args.includes("--output-file"))
-      args.push("--output-file", "log.txt");
+    if (args.includes("-r") || args.includes("--run")) {
+      if (!args.includes("--output-file")) args.push("--output-file", "log.txt");
+      if (!args.some((arg) => ["-h", "--help", "-v", "--version", "--repl", "--diagnostics=json"].includes(arg))) {
+        args.push("--diagnostics=json");
+      }
+    }
     return args;
   }
   const args =
@@ -281,6 +288,7 @@ function command(action) {
       ? ["--repl"]
       : [fileActions[action], action === "run" ? entry : active];
   if (fullStdlib.checked) args.push("--full-stdlib");
+  if (action === "run") args.push("--diagnostics=json");
   if (action === "run" || action === "repl")
     args.push("--output-file", "log.txt");
   return args;
@@ -507,12 +515,117 @@ function refreshRepl() {
     files.get("log.txt")?.replaceAll("\0", "") || "Enter a Mufi statement.";
   log.scrollTop = log.scrollHeight;
   const error = $("#repl-error");
-  error.textContent = outputs.stderr.replace(/\x1b\[[0-9;]*m/g, "");
-  error.hidden = !outputs.stderr;
+  if (outputs.repl && outputs.report) {
+    error.hidden = !outputs.report.error && !outputs.report.diagnostics.length && !outputs.report.truncated;
+    if (!error.hidden) showStructuredDiagnostics(error, outputs.report, outputs.sourceFiles);
+  } else {
+    error.textContent = outputs.repl ? outputs.stderr : "";
+    error.hidden = !error.textContent;
+  }
 }
 
 function currentOutput() {
   return (outputFromLog ? files.get("log.txt") : outputs.stdout) || "";
+}
+
+function diagnosticExcerpt(source, [start, end], replacement) {
+  const text = source.replace(/\r\n?/g, "\n");
+  const lineStart = start ? text.lastIndexOf("\n", start - 1) + 1 : 0;
+  const newline = text.indexOf("\n", start);
+  const lineEnd = newline < 0 ? text.length : newline;
+  const excerpt = document.createElement("code");
+  excerpt.className = "diagnostic-excerpt";
+  const lineNumber = document.createElement("span");
+  lineNumber.className = "diagnostic-line-number";
+  lineNumber.textContent = String(text.slice(0, lineStart).split("\n").length);
+  const line = document.createElement("span");
+  const highlight = document.createElement("mark");
+  if (replacement === undefined) {
+    highlight.textContent = text.slice(start, Math.min(end, lineEnd)) || " ";
+  } else {
+    highlight.className = "diagnostic-insertion";
+    highlight.textContent = replacement;
+  }
+  line.append(text.slice(lineStart, start), highlight, text.slice(Math.min(end, lineEnd), lineEnd));
+  excerpt.append(lineNumber, line);
+  return excerpt;
+}
+
+function showStructuredDiagnostics(panel, report, sourceFiles) {
+  panel.replaceChildren();
+  const appendMessage = (text) => {
+    const note = document.createElement("p");
+    note.textContent = text;
+    panel.append(note);
+  };
+
+  const reveal = (path, source, range) => {
+    if (worker) return;
+    if (files.get(path) !== source) {
+      $("#result").textContent = "Source changed. Run the script again to refresh diagnostics.";
+      return;
+    }
+    revealEditorRange(path, ...range);
+  };
+
+  for (const diagnostic of report.diagnostics) {
+    const span = diagnostic.primarySpan;
+    const path = diagnosticPath(span);
+    const replSpan = diagnostic.phase === "compile" && /^<repl:\d+>$/.test(span?.path ?? "");
+    const source = path ? sourceFiles.get(path) : replSpan ? outputs.replInput : undefined;
+    const range = source !== undefined
+      ? diagnosticRange(source, span) : null;
+    const row = document.createElement(range && path ? "button" : "div");
+    row.className = "diagnostic-row";
+    if (range && path) {
+      row.type = "button";
+      row.onclick = () => reveal(path, source, range);
+    }
+    const location = document.createElement("span");
+    location.className = "diagnostic-location";
+    location.textContent = [
+      diagnostic.code,
+      span?.path && [span.path, span.line, span.column].filter(Boolean).join(":"),
+    ].filter(Boolean).join(" · ");
+    const message = document.createElement("span");
+    message.textContent = diagnostic.message;
+    row.append(location, message);
+    if (range) row.append(diagnosticExcerpt(source, range));
+    for (const suggestion of diagnostic.suggestions ?? []) {
+      if (typeof suggestion?.message !== "string") continue;
+      const help = document.createElement("span");
+      help.className = "diagnostic-suggestion";
+      help.textContent = suggestion.message;
+      const edit = suggestion.edit && source !== undefined && typeof suggestion.fix === "string"
+        ? diagnosticRange(source, { startByte: suggestion.edit.start, endByte: suggestion.edit.end })
+        : null;
+      for (const text of [edit ? null : suggestion.fix, suggestion.example]) {
+        if (typeof text !== "string" || !text) continue;
+        const code = document.createElement("code");
+        code.textContent = text;
+        help.append(" ", code);
+      }
+      row.append(help);
+      if (edit) row.append(diagnosticExcerpt(source, edit, suggestion.fix));
+    }
+    panel.append(row);
+    for (const site of diagnostic.importSites ?? []) {
+      if (typeof site?.path !== "string") continue;
+      const importPath = diagnosticPath(site);
+      const importSource = importPath ? sourceFiles.get(importPath) : undefined;
+      const importRange = importSource === undefined ? null : diagnosticRange(importSource, site);
+      const note = document.createElement(importRange ? "button" : "div");
+      note.className = "diagnostic-row diagnostic-suggestion";
+      note.textContent = `Imported here · ${site.path}${site.line ? `:${site.line}` : ""}`;
+      if (importRange) {
+        note.type = "button";
+        note.onclick = () => reveal(importPath, importSource, importRange);
+      }
+      panel.append(note);
+    }
+  }
+  if (!report.diagnostics.length) appendMessage(report.error || "No diagnostics.");
+  if (report.truncated) appendMessage("Some diagnostics were omitted.");
 }
 
 function selectTab(tab) {
@@ -520,7 +633,11 @@ function selectTab(tab) {
   for (const button of document.querySelectorAll("[data-tab]"))
     button.setAttribute("aria-selected", String(button.dataset.tab === tab));
   $("#repl-pane").hidden = tab !== "repl";
-  $("#console").hidden = tab === "repl";
+  const panel = $("#structured-diagnostics");
+  const structured = tab === "stderr" && outputs.report;
+  panel.hidden = !structured;
+  $("#console").hidden = tab === "repl" || Boolean(structured);
+  if (structured) showStructuredDiagnostics(panel, outputs.report, outputs.sourceFiles);
   if (tab === "repl") refreshRepl();
   const text =
     tab === "stderr"
@@ -574,7 +691,7 @@ function stop(text) {
 
 function fail(message) {
   setDock(true);
-  outputs.stderr = message;
+  outputs = { stdout: outputs.stdout, stderr: message };
   selectTab("stderr");
 
   $("#result").textContent = "Command unavailable";
@@ -631,6 +748,7 @@ function run(action = "run") {
     return;
   }
 
+  const sourceFiles = new Map(files);
   setDock(true);
   selectTab(repl ? "repl" : "output");
   started = performance.now();
@@ -652,6 +770,7 @@ function run(action = "run") {
     outputs = {
       stdout: "",
       stderr: event.message || "The WebAssembly worker failed.",
+      repl,
     };
     selectTab("stderr");
     if (repl) selectTab("repl");
@@ -664,9 +783,15 @@ function run(action = "run") {
       args.some(
         (arg, i) => arg === "--output-file" && args[i + 1] === "log.txt",
       );
+    const report = (repl || args.includes("--diagnostics=json")) && !data.error
+      ? parseDiagnostics(data.stderr || "") : null;
     outputs = {
       stdout: data.stdout || "",
-      stderr: [data.stderr, data.error].filter(Boolean).join("\n"),
+      stderr: report ? data.stderr : cleanDiagnosticText([data.stderr, data.error].filter(Boolean).join("\n")),
+      report,
+      repl,
+      replInput: repl ? source : undefined,
+      sourceFiles: report ? sourceFiles : null,
     };
     if (data.files) files = new Map(Object.entries(data.files));
     selectFile(active);
@@ -677,7 +802,7 @@ function run(action = "run") {
       if (!$(".studio").classList.contains("dock-hidden")) replSource.focus();
     } else if (
       data.code !== 0 ||
-      (!writesLog && !outputs.stdout && outputs.stderr)
+      (!writesLog && !outputs.stdout && outputs.stderr && !report)
     )
       selectTab("stderr");
     else selectTab("output");
@@ -693,7 +818,7 @@ function run(action = "run") {
     repl,
     args,
     source,
-    files: Object.fromEntries(files),
+    files: Object.fromEntries(sourceFiles),
     stdin: projectStdin,
     fullStdlib: fullStdlib.checked,
   });
@@ -702,10 +827,11 @@ function run(action = "run") {
 function closeCompletions() {
   completion = undefined;
   completionPopup.hidden = true;
+  signatureHelp.hidden = true;
   editor.removeAttribute("aria-activedescendant");
 }
 
-function positionCompletions() {
+function positionCompletions(popup = completionPopup) {
   const layer = $("#highlight");
   const bounds = layer.getBoundingClientRect();
   const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
@@ -726,12 +852,12 @@ function positionCompletions() {
       caret.left < bounds.left || caret.left > bounds.right)
     return closeCompletions();
 
-  const width = completionPopup.offsetWidth;
-  const height = completionPopup.offsetHeight;
-  completionPopup.style.left = `${Math.max(0, Math.min(
+  const width = popup.offsetWidth;
+  const height = popup.offsetHeight;
+  popup.style.left = `${Math.max(0, Math.min(
     caret.left - bounds.left, bounds.width - width,
   ))}px`;
-  completionPopup.style.top = `${Math.max(0,
+  popup.style.top = `${Math.max(0,
     caret.bottom + height <= bounds.bottom
       ? caret.bottom - bounds.top
       : caret.top - bounds.top - height,
@@ -743,10 +869,67 @@ function selectCompletion(index) {
   for (const [i, option] of Array.from(completionList.children).entries())
     option.setAttribute("aria-selected", String(i === index));
   editor.setAttribute("aria-activedescendant", `completion-${index}`);
-  const { description } = completion.matches[index];
-  completionDescription.textContent = description || "";
-  completionDescription.hidden = !description;
+  const { description, path } = completion.matches[index];
+  completionDescription.textContent = description || path || "";
+  completionDescription.hidden = !completionDescription.textContent;
   positionCompletions();
+}
+
+function stdlibCompletions() {
+  return fullStdlib.checked ? fullCompletions : coreCompletions;
+}
+
+function showSignatureHelp() {
+  signatureHelp.hidden = true;
+  if (!active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
+      editor.selectionStart !== editor.selectionEnd) return;
+  const call = activeCall(editor.value, editor.selectionStart);
+  if (!call) return;
+  const project = projectSymbols(files, active, editor.selectionStart, call.qualifier);
+  const entry = project.get(call.name) ||
+    (!call.qualifier ? stdlibCompletions().get(call.name) : undefined);
+  if (!entry?.signature) return;
+  const open = entry.signature.indexOf("(");
+  const close = entry.signature.lastIndexOf(")");
+  const args = entry.signature.slice(open + 1, close).split(", ");
+  const parameter = args[call.argument];
+  signatureHelp.textContent = entry.signature;
+  if (parameter) {
+    const start = open + 1 + args.slice(0, call.argument)
+      .reduce((length, arg) => length + arg.length + 2, 0);
+    const strong = document.createElement("strong");
+    strong.textContent = parameter;
+    signatureHelp.replaceChildren(entry.signature.slice(0, start), strong,
+      entry.signature.slice(start + parameter.length));
+  }
+  signatureHelp.hidden = false;
+  positionCompletions(signatureHelp);
+}
+
+function goToDefinition() {
+  if (!active?.toLowerCase().endsWith(".mufi") || worker) return;
+  const source = editor.value;
+  const range = completionRange(source, editor.selectionStart, true);
+  if (!range) return;
+  const entry = projectSymbols(files, active, range.from, range.qualifier)
+    .get(source.slice(range.from, range.to));
+  if (!entry) {
+    $("#result").textContent = "No project definition found";
+    return;
+  }
+  const end = entry.kind === "module" ? entry.offset : entry.offset + entry.name.length;
+  revealEditorRange(entry.path, entry.offset, end);
+}
+
+function revealEditorRange(path, start, end) {
+  closeCompletions();
+  selectFile(path);
+  editor.focus();
+  editor.setSelectionRange(start, end);
+  const line = editor.value.slice(0, start).split("\n").length - 1;
+  const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
+  editor.scrollTop = Math.max(0, line * lineHeight - editor.clientHeight / 3);
+  updatePosition();
 }
 
 function showCompletions(explicit = false) {
@@ -755,13 +938,21 @@ function showCompletions(explicit = false) {
     return closeCompletions();
 
   const range = completionRange(editor.value, editor.selectionStart, explicit);
-  if (!range) return closeCompletions();
-  const functions = fullStdlib.checked ? fullCompletions : coreCompletions;
-  const matches = matchCompletions(range.prefix, functions);
+  const project = range && projectSymbols(files, active, range.from, range.qualifier);
+  if (range && project.get(range.prefix)?.path === active &&
+      project.get(range.prefix).offset === range.from)
+    project.delete(range.prefix);
+  const matches = range ? matchCompletions(
+    range.prefix, stdlibCompletions(), project, Boolean(range.qualifier),
+  ) : [];
   if (!matches.length || (!explicit && matches.length === 1 &&
-      !matches[0].signature && matches[0].name === range.prefix))
-    return closeCompletions();
+      !matches[0].signature && matches[0].name === range.prefix)) {
+    closeCompletions();
+    showSignatureHelp();
+    return;
+  }
 
+  signatureHelp.hidden = true;
   completion = { range, matches, index: 0 };
   completionList.replaceChildren(...matches.map((entry, index) => {
     const option = document.createElement("div");
@@ -772,7 +963,7 @@ function showCompletions(explicit = false) {
     label.textContent = entry.signature || entry.name;
     const kind = document.createElement("span");
     kind.className = "completion-kind";
-    kind.textContent = entry.module || "keyword";
+    kind.textContent = entry.kind || entry.module || "keyword";
     option.append(label, kind);
     option.onpointerdown = (event) => event.preventDefault();
     option.onclick = () => acceptCompletion(index);
@@ -802,6 +993,7 @@ function acceptCompletion(index) {
   }
   insertingCompletion = false;
   updatePosition();
+  showSignatureHelp();
 }
 
 editor.addEventListener("input", (event) => {
@@ -819,10 +1011,22 @@ for (const event of ["click", "keyup", "select", "scroll"])
   editor.addEventListener(event, updatePosition);
 editor.addEventListener("scroll", () => {
   if (completion) positionCompletions();
+  else if (!signatureHelp.hidden) positionCompletions(signatureHelp);
 });
 window.addEventListener("resize", closeCompletions);
 editor.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
+  if ((event.ctrlKey || event.metaKey) && event.altKey &&
+      event.code === "KeyG" && !document.documentElement.hasAttribute("data-native-menus")) {
+    event.preventDefault();
+    goToDefinition();
+    return;
+  }
+  if (event.key === "Escape" && !signatureHelp.hidden) {
+    event.preventDefault();
+    closeCompletions();
+    return;
+  }
   if (event.ctrlKey && event.code === "Space") {
     event.preventDefault();
     showCompletions(true);
@@ -873,6 +1077,9 @@ window.addEventListener("studio-menu", ({ detail }) => {
   }
   if (document.querySelector("dialog[open]")) return;
   switch (detail) {
+    case "go-to-definition":
+      goToDefinition();
+      break;
     case "build-docs":
       void buildDocs();
       break;
@@ -966,6 +1173,8 @@ $("#reset-repl").onclick = () => {
   if (worker) return;
   resetRepl();
   replSource.value = "";
+  if (outputs.repl) outputs = { stdout: outputs.stdout, stderr: "" };
+  refreshRepl();
   $("#repl-status").textContent = "Session reset";
   replSource.focus();
 };
@@ -996,8 +1205,8 @@ $("#save-output").onclick = () => {
       : isOutput
         ? currentOutput()
         : outputs.stderr,
-    isOutput ? "log.txt" : "diagnostics.txt",
-    "text/plain;charset=utf-8",
+    isOutput ? "log.txt" : outputs.report ? "diagnostics.json" : "diagnostics.txt",
+    !isOutput && outputs.report ? "application/json" : "text/plain;charset=utf-8",
   );
 };
 $("#clear").onclick = () => {
@@ -1005,7 +1214,7 @@ $("#clear").onclick = () => {
     if (files.has("log.txt")) files.set("log.txt", "");
     save();
   } else if (activeTab === "output") outputs.stdout = "";
-  else outputs.stderr = "";
+  else outputs = { stdout: outputs.stdout, stderr: "" };
   selectTab(activeTab);
 };
 for (const button of document.querySelectorAll(".menu-popover button"))

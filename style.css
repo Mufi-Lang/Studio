@@ -414,7 +414,8 @@ select option {
   caret-color: #f1faf8;
   outline: none;
 }
-#completions {
+#completions,
+#signature-help {
   position: absolute;
   z-index: 3;
   width: max-content;
@@ -424,6 +425,14 @@ select option {
   background: var(--chrome);
   box-shadow: 0 8px 22px #080c1380;
   overflow: hidden;
+}
+#signature-help {
+  padding: 6px 9px;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 var(--mono);
+}
+#signature-help strong {
+  color: var(--accent);
 }
 #completion-list [role="option"] {
   display: flex;
@@ -521,6 +530,56 @@ select option {
   overflow-wrap: anywhere;
   color: #d2e5df;
   font: 12px/1.6 var(--mono);
+}
+#structured-diagnostics {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  font: 12px/1.5 var(--mono);
+}
+.diagnostic-row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.diagnostic-row .diagnostic-location {
+  color: var(--accent);
+}
+.diagnostic-excerpt {
+  display: block;
+  overflow-x: auto;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 20%);
+  white-space: pre;
+  tab-size: 4;
+}
+.diagnostic-line-number {
+  display: inline-block;
+  min-width: 2ch;
+  margin-right: 1ch;
+  padding-right: 1ch;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+  text-align: right;
+}
+.diagnostic-excerpt mark {
+  background: transparent;
+  color: #ffb4b2;
+  border-bottom: 2px solid currentColor;
+}
+.diagnostic-excerpt .diagnostic-insertion {
+  color: #a5e4ba;
+}
+.diagnostic-suggestion {
+  color: var(--muted);
+}
+button.diagnostic-row:hover .diagnostic-location {
+  text-decoration: underline;
 }
 #settings-dialog {
   width: min(510px, 92vw);

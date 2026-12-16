@@ -30,11 +30,15 @@ export function completionRange(source, caret, explicit = false) {
   const before = source.slice(0, caret);
   const prefix = before.match(/[A-Za-z0-9_]+$/)?.[0] || "";
   const from = caret - prefix.length;
-  if ((!prefix && !explicit) || /^\d/.test(prefix) || before[from - 1] === ".")
-    return null;
+  const member = before[from - 1] === ".";
+  const qualifier = member
+    ? before.slice(0, from - 1).match(/(?:^|[^\w.])([A-Za-z_]\w*)$/)?.[1]
+    : undefined;
+  if ((!prefix && !explicit && !qualifier) || /^\d/.test(prefix) ||
+      (member && !qualifier)) return null;
 
   // Skip quoted strings and MufiZ comments, including nested /# ... #/ blocks.
-  let inString = false;
+  let quote = "";
   let depth = 0;
   for (let i = 0; i < from; i++) {
     const char = source[i];
@@ -44,11 +48,15 @@ export function completionRange(source, caret, explicit = false) {
         depth += pair === "/#" ? 1 : -1;
         i++;
       }
-    } else if (inString) {
-      if (char === "\\") i++;
-      else if (char === '"') inString = false;
-    } else if (char === '"') {
-      inString = true;
+    } else if (quote) {
+      if (quote === '"' && char === "\\") i++;
+      else if (source.startsWith(quote, i)) {
+        i += quote.length - 1;
+        quote = "";
+      }
+    } else if (char === '"' || char === "`") {
+      quote = source.startsWith('"""', i) ? '"""' : char;
+      i += quote.length - 1;
     } else if (pair === "/#") {
       depth = 1;
       i++;
@@ -58,19 +66,23 @@ export function completionRange(source, caret, explicit = false) {
       i = newline;
     }
   }
-  if (depth || inString) return null;
+  if (depth || quote) return null;
 
   const suffix = source.slice(caret).match(/^\w*/)[0];
-  return { from, to: caret + suffix.length, prefix };
+  return { from, to: caret + suffix.length, prefix, qualifier };
 }
 
-export function matchCompletions(prefix, functions) {
-  const matches = [];
+export function matchCompletions(prefix, functions, project = new Map(), member = false) {
+  const matches = [...project.values()].filter((entry) => entry.name.startsWith(prefix));
+  if (member) return matches.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
+  const standard = [];
   for (const name of keywords) {
-    if (name.startsWith(prefix) && !functions.has(name)) matches.push({ name });
+    if (name.startsWith(prefix) && !functions.has(name) && !project.has(name))
+      standard.push({ name });
   }
   for (const entry of functions.values()) {
-    if (entry.name.startsWith(prefix)) matches.push(entry);
+    if (entry.name.startsWith(prefix) && !project.has(entry.name)) standard.push(entry);
   }
-  return matches.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
+  return matches.sort((a, b) => a.name.localeCompare(b.name))
+    .concat(standard.sort((a, b) => a.name.localeCompare(b.name))).slice(0, 8);
 }

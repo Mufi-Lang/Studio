@@ -1,8 +1,10 @@
 const std = @import("std");
 const mufiz = @import("lib.zig");
 const output = @import("output.zig");
+const execution = @import("execution.zig");
 
 const allocator = std.heap.wasm_allocator;
+var evaluation: u32 = 0;
 
 export fn repl_init(full_stdlib: bool) u32 {
     mufiz.system.global_io = std.Io.Threaded.global_single_threaded.io();
@@ -22,10 +24,7 @@ export fn repl_alloc(length: usize) ?[*]u8 {
 
 export fn repl_eval(pointer: [*]u8, length: usize) u32 {
     const source = pointer[0..length :0];
-    defer {
-        mufiz.vm.vm.source_code = "";
-        allocator.free(source);
-    }
+    defer allocator.free(source);
 
     const io = mufiz.system.global_io;
     const file = std.Io.Dir.cwd().createFile(io, "log.txt", .{ .truncate = false }) catch return 3;
@@ -37,8 +36,28 @@ export fn repl_eval(pointer: [*]u8, length: usize) u32 {
     output.write_failed = false;
     defer output.writer = null;
 
-    mufiz.vm.setSourceFile("<repl>");
-    const result = mufiz.interpret(source);
-    writer.interface.flush() catch return 3;
-    return if (output.write_failed) 3 else result;
+    evaluation += 1;
+    var path_buffer: [24]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, "<repl:{d}>", .{evaluation}) catch unreachable;
+    var context = execution.ExecutionContext.init(allocator);
+    defer context.deinit();
+
+    var failure: ?anyerror = null;
+    mufiz.interpretWithContext(&context, .{ .path = path, .bytes = source }) catch |err| {
+        failure = err;
+    };
+
+    writer.interface.flush() catch {
+        output.write_failed = true;
+    };
+    if (output.write_failed) failure = error.OutputWriteFailed;
+    var stderr = std.Io.File.stderr().writerStreaming(io, &.{});
+    execution.writeJson(&stderr.interface, &context, failure) catch {};
+    if (output.write_failed) return 3;
+
+    return switch (context.status orelse .runtime_error) {
+        .success => mufiz.OK,
+        .compile_error => mufiz.COMPILE_ERROR,
+        .runtime_error => mufiz.RUNTIME_ERROR,
+    };
 }

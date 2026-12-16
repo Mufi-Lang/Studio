@@ -1,0 +1,77 @@
+import { normalizePath } from "./runtime.mjs";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+export function cleanDiagnosticText(text) {
+  return text
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/^\[(?:31|33|36)m(?=Error|Suggestion:|Example:)/gm, "")
+    .replaceAll("\0", "");
+}
+
+export function parseDiagnostics(text) {
+  try {
+    const value = JSON.parse(text);
+    if (value?.schemaVersion !== 1 ||
+        (value.error !== null && typeof value.error !== "string") ||
+        !Array.isArray(value.diagnostics) ||
+        !value.diagnostics.every((item) =>
+          typeof item?.code === "string" && typeof item.message === "string" &&
+          (item.suggestions === undefined || Array.isArray(item.suggestions)) &&
+          (item.importSites === undefined || Array.isArray(item.importSites)))) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function diagnosticPath(span) {
+  if (typeof span?.path !== "string" || /^[\\/]|^[A-Za-z]:|^<repl:\d+>$/.test(span.path)) return null;
+  try {
+    return normalizePath(span.path);
+  } catch {
+    return null;
+  }
+}
+
+function byteRange(source, start, end) {
+  const bytes = encoder.encode(source);
+  if (start < 0 || end < start || end > bytes.length) return null;
+  try {
+    return [decoder.decode(bytes.subarray(0, start)).length,
+      decoder.decode(bytes.subarray(0, end)).length];
+  } catch {
+    return null;
+  }
+}
+
+export function diagnosticRange(source, span) {
+  if (!span) return null;
+  let range;
+  if (Number.isSafeInteger(span.startByte) && Number.isSafeInteger(span.endByte))
+    range = byteRange(source, span.startByte, span.endByte);
+
+  if (!range && Number.isSafeInteger(span.line) && span.line > 0) {
+    let start = 0;
+    for (let current = 1; current < span.line; current++) {
+      const next = source.indexOf("\n", start);
+      if (next < 0) return null;
+      start = next + 1;
+    }
+    const newline = source.indexOf("\n", start);
+    let end = newline < 0 ? source.length : newline;
+    if (end > start && source[end - 1] === "\r") end--;
+    if (Number.isSafeInteger(span.column) && span.column > 0) {
+      const column = span.column - 1;
+      const line = source.slice(start, end);
+      const width = Number.isSafeInteger(span.length) && span.length >= 0 ? span.length : 0;
+      const columns = byteRange(line, column, Math.min(column + width, encoder.encode(line).length));
+      if (columns) range = columns.map((offset) => offset + start);
+    }
+    range ??= [start, end];
+  }
+
+  // Textareas normalize CRLF when files are opened in the editor.
+  return range?.map((offset) => source.slice(0, offset).replace(/\r\n?/g, "\n").length) ?? null;
+}

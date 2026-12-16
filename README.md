@@ -107,12 +107,30 @@ prefix, or press **Ctrl+Space** to ask for suggestions. Use **↑/↓** to selec
 show signatures and descriptions from the bundled compiler and follow the
 project's full standard library setting.
 
+Completions also include functions, variables, classes, and parameters in
+scope, plus symbols from project imports. Type a module alias followed by
+`.` to browse its public declarations. While entering a call, Studio shows
+the signature and highlights the current argument. Press
+**Ctrl/Command+Alt+G** on a project symbol to open its declaration. On desktop,
+the same action is in **Edit → Go to Definition**.
+
+## Clickable diagnostics
+
+Script runs request schema v1 JSON diagnostics from the bundled MufiZ WASM
+CLI. Open **Diagnostics** and select an entry with a source location to open
+its file and select the relevant text. Run again after editing the source to
+refresh its locations. Saving structured diagnostics downloads the original
+JSON report. Commands that emit plain text still display their original output.
+
 ## REPL
 
 Choose **REPL** in the bottom dock beside **Output** and **Diagnostics**,
 use the REPL shortcut, or enter `--repl` in CLI arguments. Press Enter to
 evaluate and Shift+Enter to add a line. For example, evaluate `var x = 40;`
-and then `print(x + 2);`.
+and then `print(x + 2);`. The REPL displays structured errors and suggestions
+below the console. Its reports also appear in **Diagnostics**, where errors
+in workspace imports can open the reported file. Labels such as
+`<repl:2>` identify the evaluation that defined the failing code.
 
 Each evaluation uses the same native MufiZ VM and appends program output to the
 project’s `log.txt`. Switching dock tabs keeps the session available. Use the
@@ -128,7 +146,7 @@ access to files on the computer are outside the browser runtime.
 
 In MufiZ, run `zig build wasm -Doptimize=ReleaseSafe` and copy
 `zig-out/wasm/mufiz.wasm` into this directory. From the IDE bundle, run
-`bash compiler/build-repl.sh /path/to/MufiZ` to build the REPL bridge. The WASI
+`bash compiler/build-repl.sh /path/to/MufiZ` to build the REPL bridge. Run `node --test compiler/repl.test.mjs` to check the built bridge. The WASI
 host is [browser_wasi_shim 0.4.2](https://github.com/bjorn3/browser_wasi_shim),
 vendored with its licenses.
 

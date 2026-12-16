@@ -28,6 +28,11 @@ fn studio_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .select_all()
         .separator()
         .item(&action("format", "Format File", "CmdOrCtrl+Shift+F")?)
+        .item(&action(
+            "go-to-definition",
+            "Go to Definition",
+            "CmdOrCtrl+Alt+G",
+        )?)
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
