@@ -6,13 +6,9 @@ const execution = @import("execution.zig");
 const allocator = std.heap.wasm_allocator;
 var evaluation: u32 = 0;
 
-export fn repl_init(full_stdlib: bool) u32 {
+export fn repl_init() u32 {
     mufiz.system.global_io = std.Io.Threaded.global_single_threaded.io();
     mufiz.init(.{}) catch return 1;
-    if (full_stdlib) {
-        mufiz.stdlib.initializeStdlib() catch return 1;
-        mufiz.stdlib.registerWithVM();
-    }
     mufiz.vm.setReplMode(true);
     return 0;
 }

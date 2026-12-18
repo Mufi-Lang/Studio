@@ -128,14 +128,14 @@ export async function runMufi(module, { args, files, stdin = "" }) {
   }
 }
 
-export async function startRepl(module, fullStdlib) {
+export async function startRepl(module) {
   const host = createHost([], {}, "");
   const instance = await WebAssembly.instantiate(module, {
     wasi_snapshot_preview1: host.wasi.wasiImport,
   });
   host.wasi.initialize(instance);
   const api = instance.exports;
-  if (api.repl_init(fullStdlib ? 1 : 0) !== 0)
+  if (api.repl_init() !== 0)
     throw new Error("Could not initialize the Mufi REPL.");
   return ({ source, files, stdin }) => {
     try {

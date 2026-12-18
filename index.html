@@ -25,6 +25,8 @@
           <div class="menu-popover">
             <button id="new-project">New project</button>
             <button id="open-project">Open project backup</button>
+            <button id="open-directory" hidden>Open Folder…</button>
+            <button id="save-directory" hidden>Save Folder Changes</button>
             <button id="import-folder">Import folder</button>
             <button id="export-project">Export project</button>
             <hr />
@@ -203,10 +205,6 @@ Run a script to see its output.</pre
     <dialog id="settings-dialog" aria-labelledby="settings-title">
       <h2 id="settings-title">Settings</h2>
       <div class="settings-body">
-        <label class="check">
-          <input type="checkbox" id="full-stdlib" checked />
-          Enable full standard library for runs and the REPL
-        </label>
         <label for="stdin">Project standard input</label>
         <textarea id="stdin" rows="4" placeholder="Text supplied to input()"></textarea>
         <section class="compiler-settings" aria-labelledby="compiler-title">

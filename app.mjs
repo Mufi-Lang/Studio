@@ -1,3 +1,4 @@
+import { canOpenDirectory, directoryChanges, openDirectory, validateDirectoryPath } from "./directory-workspace.mjs";
 import { cleanDiagnosticText, diagnosticPath, diagnosticRange, parseDiagnostics } from "./diagnostics.mjs";
 import { activeCall, createProjectIndex } from "./project-symbols.mjs";
 import {
@@ -17,7 +18,6 @@ const projectSymbols = createProjectIndex();
 const completionList = $("#completion-list");
 const completionDescription = $("#completion-description");
 let coreCompletions = new Map();
-let fullCompletions = new Map();
 let completion;
 let insertingCompletion = false;
 const runtimeStatus = $("#runtime-status");
@@ -37,7 +37,6 @@ const stopButton = $("#stop");
 const projectPicker = $("#projects");
 const entryPicker = $("#entry");
 const replSource = $("#repl-source");
-const fullStdlib = $("#full-stdlib");
 const dialog = $("#file-dialog");
 const deleteDialog = $("#delete-dialog");
 const undoDelete = $("#undo-delete");
@@ -84,6 +83,10 @@ function manifestEntry(files) {
 }
 
 let projects = new Map();
+const directoryProjects = new Map();
+const openDirectoryButton = $("#open-directory");
+const saveDirectoryButton = $("#save-directory");
+openDirectoryButton.hidden = !canOpenDirectory();
 let projectId;
 let files = new Map();
 let active = "main.mufi";
@@ -150,13 +153,14 @@ function save() {
     active,
     entry,
     stdin: projectStdin,
-    fullStdlib: fullStdlib.checked,
     tabs: openFiles,
   });
+  updateDirectoryActions();
+  if (directoryProjects.has(projectId)) return;
   try {
     localStorage.setItem(
       storageKey,
-      JSON.stringify({ projectId, projects: [...projects] }),
+      JSON.stringify({ projectId, projects: [...projects].filter(([id]) => !directoryProjects.has(id)) }),
     );
   } catch {
     $("#result").textContent =
@@ -184,7 +188,6 @@ function chooseProject(id) {
   entry = project.entry;
   projectStdin = project.stdin || "";
   stdinField.value = projectStdin;
-  fullStdlib.checked = project.fullStdlib !== false;
   replSource.value = "";
   argumentField.value = "";
   outputs = { stdout: "", stderr: "" };
@@ -200,7 +203,7 @@ function chooseProject(id) {
   $("#result").textContent = `Project: ${project.name}`;
 }
 
-function addProject(name, imported, config = {}) {
+function addProject(name, imported, config = {}, directory = null) {
   name = name.trim();
   if (!name || name.length > 80)
     throw new Error("Enter a project name of up to 80 characters.");
@@ -229,10 +232,80 @@ function addProject(name, imported, config = {}) {
     entry: config.entry || manifestEntry(paths),
     active: config.active || config.entry || manifestEntry(paths),
     stdin: typeof config.stdin === "string" ? config.stdin : "",
-    fullStdlib: config.fullStdlib !== false,
   });
+  if (directory) directoryProjects.set(id, { directory, saved: new Map(paths), saving: false });
   chooseProject(id);
 }
+
+function isDirectoryDirty(project, id) {
+  const current = id === projectId ? files : new Map(projects.get(id).files);
+  return directoryChanges(project.saved, current).length > 0;
+}
+
+function updateDirectoryActions() {
+  const project = directoryProjects.get(projectId);
+  saveDirectoryButton.hidden = !project;
+  saveDirectoryButton.disabled = !project || Boolean(worker) || project.saving || !isDirectoryDirty(project, projectId);
+}
+
+let openingDirectory = false;
+openDirectoryButton.onclick = async () => {
+  if (openingDirectory || worker) return;
+  openingDirectory = true;
+  try {
+    const directory = await openDirectory();
+    if (!directory || worker) return;
+    for (const [id, project] of directoryProjects) {
+      if (!await directory.isSame(project.directory)) continue;
+      if (project.saving || worker) return;
+      if (isDirectoryDirty(project, id) && !confirm("Reload this folder and discard its unsaved changes?")) {
+        chooseProject(id);
+        return;
+      }
+      project.directory = directory;
+      project.saved = new Map(directory.files);
+      projects.get(id).files = directory.files;
+      chooseProject(id);
+      return;
+    }
+    if (!worker) addProject(directory.name.trim().slice(0, 80) || "Folder", directory.files, {}, directory);
+  } catch (error) {
+    if (error.name !== "AbortError") fail(String(error.message ?? error));
+  } finally {
+    openingDirectory = false;
+  }
+};
+
+saveDirectoryButton.onclick = async () => {
+  const id = projectId;
+  const project = directoryProjects.get(id);
+  if (!project || worker || project.saving) return;
+  const changes = directoryChanges(project.saved, files);
+  if (!changes.length) return;
+  project.saving = true;
+  updateDirectoryActions();
+  try {
+    for (const change of changes) {
+      await project.directory.write(change);
+      if (change.after === null) project.saved.delete(change.path);
+      else project.saved.set(change.path, change.after);
+    }
+    if (id === projectId) $("#result").textContent = "Folder changes saved";
+  } catch (error) {
+    fail(String(error.message ?? error));
+    $("#result").textContent = "Folder save incomplete";
+  } finally {
+    project.saving = false;
+    updateDirectoryActions();
+  }
+};
+
+window.addEventListener("beforeunload", (event) => {
+  if ([...directoryProjects].some(([id, project]) => project.saving || isDirectoryDirty(project, id))) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 
 function splitArguments(text) {
   const pieces = [];
@@ -287,7 +360,6 @@ function command(action) {
     action === "repl"
       ? ["--repl"]
       : [fileActions[action], action === "run" ? entry : active];
-  if (fullStdlib.checked) args.push("--full-stdlib");
   if (action === "run") args.push("--diagnostics=json");
   if (action === "run" || action === "repl")
     args.push("--output-file", "log.txt");
@@ -657,6 +729,7 @@ const lockedControls = [
   "#new-project",
   "#open-project",
   "#import-folder",
+  "#open-directory",
   "#projects",
   "#entry",
   "#clear",
@@ -677,9 +750,9 @@ function endRun(keepRepl = false) {
   editor.readOnly = false;
   replSource.readOnly = false;
   for (const selector of lockedControls) $(selector).disabled = false;
-  fullStdlib.disabled = false;
   updateEntry();
   updateUndo();
+  updateDirectoryActions();
 }
 
 function stop(text) {
@@ -760,8 +833,8 @@ function run(action = "run") {
   editor.readOnly = true;
   replSource.readOnly = true;
   for (const selector of lockedControls) $(selector).disabled = true;
+  updateDirectoryActions();
   updateUndo();
-  fullStdlib.disabled = true;
   viewFiles();
   $("#result").textContent = repl ? "Evaluating…" : "Running…";
   if (repl) $("#repl-status").textContent = "Evaluating…";
@@ -793,7 +866,15 @@ function run(action = "run") {
       replInput: repl ? source : undefined,
       sourceFiles: report ? sourceFiles : null,
     };
-    if (data.files) files = new Map(Object.entries(data.files));
+    if (data.files && directoryProjects.has(projectId)) {
+      if (writesLog && Object.hasOwn(data.files, "log.txt")) files.set("log.txt", data.files["log.txt"]);
+      const formatIndex = repl ? -1 : args.indexOf("--fmt");
+      const formattedPath = formatIndex < 0 ? null : args[formatIndex + 1];
+      if (data.code === 0 && files.has(formattedPath) && Object.hasOwn(data.files, formattedPath))
+        files.set(formattedPath, data.files[formattedPath]);
+    } else if (data.files) {
+      files = new Map(Object.entries(data.files));
+    }
     selectFile(active);
     outputFromLog = writesLog;
     if (repl) {
@@ -820,7 +901,6 @@ function run(action = "run") {
     source,
     files: Object.fromEntries(sourceFiles),
     stdin: projectStdin,
-    fullStdlib: fullStdlib.checked,
   });
 }
 
@@ -876,7 +956,7 @@ function selectCompletion(index) {
 }
 
 function stdlibCompletions() {
-  return fullStdlib.checked ? fullCompletions : coreCompletions;
+  return coreCompletions;
 }
 
 function showSignatureHelp() {
@@ -1092,6 +1172,12 @@ window.addEventListener("studio-menu", ({ detail }) => {
     case "new-project":
       $("#new-project").click();
       break;
+    case "open-directory":
+      openDirectoryButton.click();
+      break;
+    case "save-directory":
+      saveDirectoryButton.click();
+      break;
     case "new-file":
       $("#new-file").click();
       break;
@@ -1124,7 +1210,13 @@ document.addEventListener("keydown", (event) => {
   )
     return;
   const key = event.key.toLowerCase();
-  if (key === ",") {
+  if (key === "s" && directoryProjects.has(projectId)) {
+    event.preventDefault();
+    saveDirectoryButton.click();
+  } else if (key === "o" && canOpenDirectory()) {
+    event.preventDefault();
+    openDirectoryButton.click();
+  } else if (key === ",") {
     event.preventDefault();
     openSettings();
   } else if (key === "`") {
@@ -1151,10 +1243,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-fullStdlib.onchange = () => {
-  resetRepl();
-  save();
-};
 stdinField.oninput = () => {
   projectStdin = stdinField.value;
   save();
@@ -1259,7 +1347,10 @@ $("#file-form").onsubmit = (event) => {
     const path = normalizePath($("#new-path").value);
     if (path === "log.txt")
       throw new Error("The Output panel manages log.txt.");
+    if (directoryProjects.has(projectId)) validateDirectoryPath(path);
     if (files.has(path)) throw new Error("That file already exists.");
+    if ([...files.keys()].some((existing) => existing.startsWith(path + "/") || path.startsWith(existing + "/")))
+      throw new Error("That file conflicts with a folder or file in this project.");
     files.set(path, "");
     selectFile(path);
     dialog.close();
@@ -1272,15 +1363,18 @@ $("#file-form").onsubmit = (event) => {
 $("#import-file").onclick = () => $("#file-input").click();
 $("#file-input").onchange = async (event) => {
   const input = event.currentTarget;
-  let last;
+  const id = projectId;
+  const pending = [];
   try {
     for (const file of input.files) {
       const path = normalizePath(file.name);
+      if (directoryProjects.has(projectId)) validateDirectoryPath(path);
       if (files.has(path) && !confirm(`Replace ${path}?`)) continue;
-      files.set(path, await file.text());
-      last = path;
+      pending.push([path, await file.text()]);
+      if (id !== projectId || worker) return;
     }
-    if (last) selectFile(last);
+    for (const [path, source] of pending) files.set(path, source);
+    if (pending.length) selectFile(pending.at(-1)[0]);
   } catch (error) {
     outputs.stderr = error.message;
     selectTab("stderr");
@@ -1525,15 +1619,8 @@ try {
   );
   void compilerTask(["--docs"]).then(
     ({ text }) => {
-      coreCompletions = readStdlibCompletions(text);
-      if (completion && !fullStdlib.checked) showCompletions();
-    },
-    () => {},
-  );
-  void compilerTask(["--docs", "--full-stdlib"]).then(
-    ({ text }) => {
-      fullCompletions = readStdlibCompletions(text);
-      if (completion && fullStdlib.checked) showCompletions();
+      coreCompletions = readStdlibCompletions(text, new Set(["core", "io", "types", "math", "utils"]));
+      if (completion) showCompletions();
     },
     () => {},
   );

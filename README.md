@@ -32,7 +32,7 @@ Application certificate and an app-specific password. The workflow verifies
 the stapled notarization ticket before archiving. Without credentials, it
 produces a local test build. See [Tauri's macOS signing guide](https://v2.tauri.app/distribute/sign/macos/).
 
-Desktop projects are stored in the app's local storage. To move a project
+Desktop projects created in Studio are stored in the app's local storage. To move a project
 between the web and desktop apps, use **Export project** and **Open project**
 with the same `.mufiproject` file.
 
@@ -53,10 +53,29 @@ The IDE comes with one starter project, using Mufi PM’s `mufi.zon` and
 the same layout or import an existing folder of Mufi scripts and text data.
 Choose a **Run file** independently from the file open in the editor. Each
 project keeps its own file tree, entry point, standard input, and `log.txt`.
-Files, edits, and `log.txt` are saved in this browser’s local storage under
+For projects created or imported in Studio, files, edits, and `log.txt` are
+saved in local storage under
 `mufi-studio-projects-v2`. Storage is scoped to the site origin, including its
 port. Importing a file or folder creates an IDE copy. Edits in the IDE do not
 change the imported files on disk.
+
+### Edit a folder on disk
+
+In the desktop app, choose **File → Open Folder…** or press **Ctrl/Command+O**.
+On the web, **Open Folder…** appears in the project menu when the browser
+supports writable directory access. **Import folder** remains available
+for working on a copy in any supported browser.
+
+Edit, add, or delete files in the explorer, then choose **Save Folder Changes**
+or press **Ctrl/Command+S** to write the changes to the original folder.
+Studio opens supported UTF-8 text files in nested folders and skips hidden
+entries. The WASM compiler runs against the current edits, including edits you
+haven't saved yet. Run and REPL logs stay in Studio.
+
+Open the same folder again to reload files changed by another app. Studio
+checks for external edits before saving each file. Folder access lasts for
+the current Studio session, so reopen the folder after restarting the app
+or reloading the web page.
 
 Use **Download current file** to save one file or **Export project** to save a
 `.mufiproject` backup to your browser’s download location. Use **Open project**
@@ -84,8 +103,8 @@ show their stdout in Output. The toolbar Run button always runs the project entr
 
 Trace reports appear in **Output**. The browser discards the generated trace CSV.
 
-Open **Settings** to change the current project's standard input or full
-standard library setting and see the bundled MufiZ version and codename.
+Open **Settings** to change the current project's standard input and see
+the bundled MufiZ version and codename.
 **Build Docs** in the project menu runs `mufiz pm docs` with the open project's `mufi.zon` and
 `src/` files, then opens the generated overview and module pages.
 Use **View Docs** to reopen the last build for the current project. The desktop
@@ -105,7 +124,7 @@ While editing a `.mufi` file, type a keyword or standard-library function
 prefix, or press **Ctrl+Space** to ask for suggestions. Use **↑/↓** to select,
 **Enter** or **Tab** to insert, and **Esc** to dismiss. Function suggestions
 show signatures and descriptions from the bundled compiler and follow the
-project's full standard library setting.
+built-in functions available at startup.
 
 Completions also include functions, variables, classes, and parameters in
 scope, plus symbols from project imports. Type a module alias followed by

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod directory;
+
 use tauri::{
     menu::{Menu, MenuBuilder, MenuItem, SubmenuBuilder},
     AppHandle, Manager, Wry,
@@ -13,7 +15,13 @@ fn studio_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let settings = action("settings", "Settings…", "CmdOrCtrl+Comma")?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&action("new-file", "New File…", "CmdOrCtrl+N")?)
-        .item(&action("new-project", "New Project…", "CmdOrCtrl+Shift+N")?);
+        .item(&action("new-project", "New Project…", "CmdOrCtrl+Shift+N")?)
+        .item(&action("open-directory", "Open Folder…", "CmdOrCtrl+O")?)
+        .item(&action(
+            "save-directory",
+            "Save Folder Changes",
+            "CmdOrCtrl+S",
+        )?);
     #[cfg(not(target_os = "macos"))]
     let file = file.separator().item(&settings);
     let file = file.build()?;
@@ -99,6 +107,9 @@ fn set_macos_app_icon() {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(directory::Directories::default())
+        .invoke_handler(tauri::generate_handler![directory::open_directory, directory::write_directory_file])
         .menu(studio_menu)
         .on_menu_event(|app, event| {
             if let Some(action) = event.id().as_ref().strip_prefix("studio:") {

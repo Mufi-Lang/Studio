@@ -9,6 +9,7 @@
     "frontendDist": "../desktop-dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
         "title": "Mufi Studio",

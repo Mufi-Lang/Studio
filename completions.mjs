@@ -3,7 +3,7 @@ export const keywords = new Set(
   "and as band bnot bor break bxor case class const continue each else end false for foreach from fun if import in item let nil or print pub return self shl shr super switch sym true var while".split(" "),
 );
 
-export function readStdlibCompletions(docs) {
+export function readStdlibCompletions(docs, modules) {
   const entries = new Map();
   let module = "";
   let entry;
@@ -15,7 +15,7 @@ export function readStdlibCompletions(docs) {
       continue;
     }
     const signature = /^([A-Za-z_]\w*)\(.*\) -> .+$/.exec(line);
-    if (signature && module) {
+    if (signature && module && (!modules || modules.has(module))) {
       entry = { name: signature[1], signature: line, module, description: "" };
       entries.set(entry.name, entry);
     } else if (entry && line.startsWith("  ")) {
