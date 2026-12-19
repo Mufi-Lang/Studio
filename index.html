@@ -1,283 +1,71 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#10141e" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Write, run, and debug Mufi-lang projects in your browser or on your desktop.">
+    <meta name="theme-color" content="#11151d">
     <title>Mufi Studio</title>
-    <link rel="icon" type="image/svg+xml" href="./assets/branding/icon-dark.svg" />
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" href="./assets/branding/icon-dark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./home.css">
+    <script type="module" src="./downloads.mjs"></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <picture>
-          <source media="(max-width: 640px)" srcset="./assets/branding/icon-dark.svg" />
-          <img src="./assets/branding/logo-dark.svg" alt="Mufi-lang" width="150" height="42" />
-        </picture>
-      </div>
-      <div class="project-switcher">
-        <select id="projects" aria-label="Project"></select>
-        <details class="project-menu">
-          <summary title="Project actions" aria-label="Project actions">
-            ···
-          </summary>
-          <div class="menu-popover">
-            <button id="new-project">New project</button>
-            <button id="open-project">Open project backup</button>
-            <button id="open-directory" hidden>Open Folder…</button>
-            <button id="save-directory" hidden>Save Folder Changes</button>
-            <button id="import-folder">Import folder</button>
-            <button id="export-project">Export project</button>
-            <hr />
-            <button id="build-docs" disabled>Build Docs</button>
-            <button id="view-docs" disabled>View Docs</button>
-          </div>
-        </details>
-        <input
-          id="project-input"
-          type="file"
-          accept=".mufiproject,application/json"
-          hidden
-        />
-        <input id="folder-input" type="file" webkitdirectory multiple hidden />
-      </div>
-      <div class="actions run-actions">
-        <button id="settings" title="Settings (Ctrl or Command + ,)" aria-label="Settings"><span aria-hidden="true">⚙</span> Settings</button>
-        <select id="entry" aria-label="Run file" title="Run file"></select>
-        <button id="stop" title="Stop execution" aria-label="Stop" disabled>
-          ■
-        </button>
-        <button
-          id="run"
-          class="primary"
-          title="Run (Ctrl or Command + Enter)"
-          disabled
-        >
-          ▶ <span>Run</span>
-        </button>
-      </div>
+    <header class="shell header">
+      <a href="./" aria-label="Mufi Studio home"><img src="./assets/branding/logo-dark.svg" alt="Mufi-lang" width="130" height="40"></a>
+      <nav aria-label="Main navigation">
+        <a href="#downloads">Downloads</a>
+        <a href="https://github.com/Mufi-Lang/Studio">GitHub</a>
+      </nav>
     </header>
-    <main class="studio" aria-label="IDE">
-      <aside class="sidebar">
-        <div class="side-title">
-          <h2>Explorer</h2>
-          <button id="new-file" title="New file" aria-label="New file">+</button
-          ><button
-            id="import-file"
-            title="Import files"
-            aria-label="Import files"
-          >
-            ↑
-          </button>
-        </div>
-        <input id="file-input" type="file" multiple hidden />
-        <ul id="files"></ul>
-      </aside>
-      <section class="editor-panel">
-        <div class="tab-bar">
-          <div id="editor-tabs" aria-label="Open files"></div>
-          <button
-            id="download"
-            title="Download current file"
-            aria-label="Download current file"
-          >
-            ↓
-          </button>
-        </div>
-        <div id="filename" class="breadcrumbs">main.mufi</div>
-        <div class="code-area">
-          <pre id="line-numbers" aria-hidden="true">1</pre>
-          <div class="editor-surface">
-            <pre id="highlight" aria-hidden="true"></pre>
-            <textarea
-              id="editor"
-              aria-label="File editor"
-              aria-autocomplete="list"
-              aria-controls="completion-list"
-              spellcheck="false"
-              autocapitalize="off"
-              autocomplete="off"
-              wrap="off"
-            ></textarea>
-            <div id="signature-help" role="status" hidden></div>
-            <div id="completions" hidden>
-              <div id="completion-list" role="listbox" aria-label="Code completions"></div>
-              <div id="completion-description" hidden></div>
-            </div>
+    <main class="shell">
+      <section class="hero" aria-labelledby="studio-title">
+        <div>
+          <h1 id="studio-title">Mufi Studio</h1>
+          <p>Write and run Mufi-lang projects, explore the REPL, and jump from diagnostics straight to your code. The browser playground and desktop app both run MufiZ through WebAssembly.</p>
+          <div class="actions">
+            <a class="button primary" href="./playground.html">Open playground <span aria-hidden="true">↗</span></a>
+            <a class="button" href="#downloads">Get the desktop app</a>
           </div>
         </div>
+        <figure class="example">
+          <figcaption>src/main.mufi</figcaption>
+          <pre><code><span class="keyword">var</span> language = <span class="string">"Mufi"</span>;
+<span class="function">print</span>(<span class="string">"Hello, "</span> + language + <span class="string">"!"</span>);</code></pre>
+          <div class="output"><span>Output</span><samp>Hello, Mufi!</samp></div>
+        </figure>
       </section>
-      <section class="terminal">
-        <div class="dock-head">
-          <div role="tablist" aria-label="Run results">
-            <button role="tab" aria-selected="true" data-tab="output">
-              Output
-            </button>
-            <button role="tab" aria-selected="false" data-tab="stderr">
-              Diagnostics
-            </button>
-            <button
-              role="tab"
-              aria-selected="false"
-              data-tab="repl"
-              title="REPL (Ctrl or Command + Alt + E)"
-            >
-              REPL
-            </button>
-          </div>
-          <div class="actions dock-actions">
-            <button
-              id="save-output"
-              title="Download output"
-              aria-label="Download output"
-            >
-              ↓
-            </button>
-            <button id="clear">Clear</button>
-            <button
-              id="hide-dock"
-              title="Hide output panel"
-              aria-label="Hide output panel"
-            >
-              ×
-            </button>
-          </div>
+      <section class="downloads" id="downloads" aria-labelledby="downloads-title">
+        <h2 id="downloads-title">Desktop downloads</h2>
+        <p>The desktop app runs projects offline and can open folders directly.</p>
+        <div class="platforms">
+          <article>
+            <h3>macOS</h3>
+            <p>Build Studio on your Mac and install it in your Applications folder.</p>
+            <a class="button" href="./install-macos.sh" download>Download source installer</a>
+            <details>
+              <summary>Installation steps</summary>
+              <p>Install Node.js 24, Rust with Cargo, and the Xcode Command Line Tools. Run the downloaded script from its folder.</p>
+              <pre><code>bash install-macos.sh</code></pre>
+            </details>
+          </article>
+          <article>
+            <h3>Windows</h3>
+            <p>Install Studio with the Windows setup package.</p>
+            <a class="button" data-asset=".exe" href="https://github.com/Mufi-Lang/Studio/releases">Windows installer</a>
+          </article>
+          <article>
+            <h3>Linux</h3>
+            <p>Choose a package for your distribution or use the portable AppImage.</p>
+            <div class="actions">
+              <a class="button" data-asset=".AppImage" href="https://github.com/Mufi-Lang/Studio/releases">AppImage</a>
+              <a class="button" data-asset=".deb" href="https://github.com/Mufi-Lang/Studio/releases">.deb</a>
+              <a class="button" data-asset=".rpm" href="https://github.com/Mufi-Lang/Studio/releases">.rpm</a>
+            </div>
+          </article>
         </div>
-        <pre id="console" role="tabpanel" tabindex="0">
-Run a script to see its output.</pre
-        >
-        <div id="structured-diagnostics" role="tabpanel" aria-label="Diagnostics" hidden></div>
-        <section id="repl-pane" aria-label="REPL console" hidden>
-          <pre id="repl-console" tabindex="0"></pre>
-          <div id="repl-error" role="status" hidden></div>
-          <form id="repl-form" class="repl-form">
-            <span class="repl-prompt" aria-hidden="true">›</span>
-            <textarea
-              id="repl-source"
-              aria-label="REPL expression or statement"
-              spellcheck="false"
-              rows="1"
-              placeholder="Enter a Mufi statement"
-            ></textarea>
-            <button
-              type="submit"
-              id="send-repl"
-              aria-label="Send REPL input"
-              title="Send (Enter)"
-            >
-              ↵
-            </button>
-            <button
-              type="button"
-              id="reset-repl"
-              title="Reset REPL session"
-              aria-label="Reset REPL session"
-            >
-              ↺
-            </button>
-          </form>
-          <footer class="repl-footer">
-            <span id="repl-status" role="status">Ready</span
-            ><span>Shift+Enter for a new line</span>
-          </footer>
-        </section>
+        <p class="release-note">Windows and Linux packages are preview builds. <a href="https://github.com/Mufi-Lang/Studio/releases">View all releases</a></p>
       </section>
     </main>
-    <footer class="statusbar">
-      <div class="actions">
-        <button
-          id="toggle-dock"
-          aria-expanded="true"
-          title="Toggle output (Ctrl or Command + backtick)"
-        >
-          ▤ Output</button
-        ><span id="result" role="status">Ready</span
-        ><button id="undo-delete" hidden>Undo</button>
-      </div>
-      <div class="actions">
-        <span id="position">Ln 1, Col 1</span><span class="encoding">UTF-8</span
-        ><span id="runtime-status" class="runtime"
-          ><i></i><span>Loading WebAssembly</span></span
-        >
-      </div>
-    </footer>
-    <dialog id="settings-dialog" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
-      <div class="settings-body">
-        <label for="stdin">Project standard input</label>
-        <textarea id="stdin" rows="4" placeholder="Text supplied to input()"></textarea>
-        <section class="compiler-settings" aria-labelledby="compiler-title">
-          <h3 id="compiler-title">Bundled compiler</h3>
-          <p id="compiler-version" role="status">Loading MufiZ version…</p>
-        </section>
-      </div>
-      <form class="actions" method="dialog">
-        <button autofocus>Done</button>
-      </form>
-    </dialog>
-    <dialog id="command-dialog" aria-labelledby="command-title">
-      <form id="cli-form">
-        <h2 id="command-title">Compiler command</h2>
-        <label for="arguments">MufiZ arguments</label>
-        <input id="arguments" spellcheck="false" autocomplete="off" placeholder="--help" required autofocus />
-        <div class="actions">
-          <button type="button" id="cancel-command">Cancel</button>
-          <button class="primary" type="submit">Run command</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="docs-dialog" aria-labelledby="docs-title">
-      <h2 id="docs-title">Project documentation</h2>
-      <label id="docs-page-label" hidden>
-        Page <select id="docs-page"></select>
-      </label>
-      <div id="docs-content" tabindex="0" aria-label="Generated documentation"></div>
-      <form class="actions" method="dialog">
-        <button>Close</button>
-      </form>
-    </dialog>
-    <dialog id="delete-dialog" aria-labelledby="delete-title">
-      <form id="delete-form">
-        <h2 id="delete-title">Delete file</h2>
-        <p>
-          <strong id="delete-path"></strong> will be removed from this project.
-        </p>
-        <div class="actions">
-          <button id="cancel-delete" type="button" autofocus>Cancel</button>
-          <button class="danger" type="submit">Delete file</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="file-dialog">
-      <form id="file-form">
-        <h2>New file</h2>
-        <label for="new-path">Workspace path</label
-        ><input id="new-path" placeholder="main.mufi" required />
-        <p id="path-error" role="alert"></p>
-        <div class="actions">
-          <button id="cancel-file" type="button">Cancel</button
-          ><button class="primary">Create file</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog id="project-dialog">
-      <form id="project-form">
-        <h2>New project</h2>
-        <label for="project-name">Project name</label>
-        <input
-          id="project-name"
-          required
-          maxlength="80"
-          placeholder="My Mufi project"
-        />
-        <p id="project-error" role="alert"></p>
-        <div class="actions">
-          <button type="button" id="cancel-project">Cancel</button
-          ><button class="primary">Create project</button>
-        </div>
-      </form>
-    </dialog>
-    <script type="module" src="./app.mjs"></script>
   </body>
 </html>

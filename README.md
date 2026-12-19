@@ -6,6 +6,13 @@ compiler and VM, using Zig 0.17.1. The CLI includes MufiZ project documentation 
 
 ## Desktop app
 
+Get the [desktop downloads](https://studio.mufi-lang.org/#downloads).
+On macOS, download [the source installer](https://studio.mufi-lang.org/install-macos.sh)
+and run `bash install-macos.sh` after installing Node.js 24, Rust with Cargo,
+and the Xcode Command Line Tools. The script builds the current `main`
+branch locally using the bundled WebAssembly modules and installs the app
+in `~/Applications`.
+
 The Tauri desktop app uses the system webview and bundles the same WASM CLI
 and REPL. Running scripts and evaluating REPL input work offline.
 
@@ -44,7 +51,8 @@ From the directory containing this README, run:
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open [Mufi Studio](http://127.0.0.1:8765/). The HTTP server serves static files.
+Open the [homepage](http://127.0.0.1:8765/) or go directly to the
+[playground](http://127.0.0.1:8765/playground.html).
 
 ## Projects and output
 

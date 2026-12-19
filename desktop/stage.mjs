@@ -13,7 +13,7 @@ await Promise.all(
   ),
 );
 
-const html = await readFile(new URL("index.html", root), "utf8");
+const html = await readFile(new URL("playground.html", root), "utf8");
 await writeFile(new URL("index.html", dist), html.replace("<html ", "<html data-native-menus "));
 
 // A classic blob worker also works in webviews that restrict worker URLs
