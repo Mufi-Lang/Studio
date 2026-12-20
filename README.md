@@ -26,11 +26,17 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-Packages are generated under `src-tauri/target/release/bundle`. Each push to
-`main` builds a macOS app ZIP, a Windows NSIS installer, and Linux `.deb`,
-`.rpm`, and `.AppImage` packages. After all builds pass, GitHub Actions
-publishes them as a `next-experimental-<run number>` prerelease and removes
-older experimental releases. Manual runs upload the packages as artifacts.
+Packages are generated under `src-tauri/target/release/bundle`. Pushes to
+`next` publish a `next-experimental-<run number>` prerelease after every
+platform builds successfully. Pushes to `main` and manual branch runs build
+packages for validation. For a stable release, set the version in
+`src-tauri/tauri.conf.json` and push the matching tag from a commit on
+`main`. The first stable tag is `v0.1.0`.
+
+Stable releases include the Windows installer and Linux `.deb`, `.rpm`,
+and `.AppImage` packages. macOS users can build from source using the website’s
+installer. The stable release also includes a macOS ZIP when signing and
+notarization are configured.
 
 For macOS distribution, configure the `APPLE_CERTIFICATE`,
 `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,

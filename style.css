@@ -1453,10 +1453,9 @@ dialog .actions {
 }
 .diagnostic-squiggle {
   position: absolute;
-  height: 5px;
-  border-top: 2px dotted var(--danger);
-  pointer-events: auto;
-  cursor: help;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--danger);
 }
 #live-diagnostics {
   position: absolute;

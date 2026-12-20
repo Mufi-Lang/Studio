@@ -20,6 +20,8 @@ const languageServer = createLanguageServer(createWorker, () => wasm);
 const livePanel = $("#live-diagnostics");
 const liveMarks = $("#live-error-marks");
 let shownLiveDiagnostic;
+let liveHoverTargets = [];
+let liveDiagnosticHovered = false;
 const liveErrorCount = $("#live-error-count");
 let liveDiagnostics;
 let liveKey;
@@ -854,22 +856,27 @@ function liveRange(diagnostic) {
 function positionLiveDiagnostics() {
   const bounds = liveMarks.getBoundingClientRect();
   const markers = [];
+  liveHoverTargets = [];
   for (const diagnostic of liveDiagnostics?.diagnostics ?? []) {
     const range = liveRange(diagnostic);
     if (!range) continue;
     for (const rect of range.getClientRects()) {
-      if (rect.bottom < bounds.top || rect.bottom > bounds.bottom ||
+      if (rect.bottom < bounds.top || rect.top >= bounds.bottom ||
           rect.right < bounds.left || rect.left >= bounds.right) continue;
       const left = Math.max(bounds.left, rect.left);
-      const width = Math.min(bounds.right - left, Math.max(8, rect.right - left));
+      const width = Math.min(bounds.right - left, Math.max(14, rect.right - left));
+      liveHoverTargets.push({
+        diagnostic,
+        left: Math.max(bounds.left, left - 5),
+        right: Math.min(bounds.right, left + width + 6),
+        top: Math.max(bounds.top, rect.top - 2),
+        bottom: Math.min(bounds.bottom, rect.bottom + 6),
+      });
       const mark = document.createElement("span");
       mark.className = "diagnostic-squiggle";
-      mark.title = diagnostic.message;
       mark.style.left = `${left - bounds.left}px`;
       mark.style.top = `${rect.bottom - bounds.top - 3}px`;
       mark.style.width = `${width}px`;
-      mark.onmouseenter = () => openLiveDiagnostic(diagnostic);
-      mark.onclick = () => openLiveDiagnostic(diagnostic);
       markers.push(mark);
     }
   }
@@ -877,15 +884,29 @@ function positionLiveDiagnostics() {
   if (shownLiveDiagnostic) positionLivePanel();
 }
 
+editor.addEventListener("pointermove", ({ clientX, clientY, pointerType }) => {
+  if (pointerType === "touch") return;
+  const target = liveHoverTargets.find(({ left, right, top, bottom }) =>
+    clientX >= left && clientX <= right && clientY >= top && clientY <= bottom);
+  if (target && shownLiveDiagnostic !== target.diagnostic) openLiveDiagnostic(target.diagnostic, true);
+  else if (!target && liveDiagnosticHovered) closeLiveDiagnostic();
+});
+editor.addEventListener("pointerleave", ({ relatedTarget }) => {
+  if (liveDiagnosticHovered && !(relatedTarget instanceof Node && livePanel.contains(relatedTarget)))
+    closeLiveDiagnostic();
+});
+
 function closeLiveDiagnostic() {
   shownLiveDiagnostic = undefined;
+  liveDiagnosticHovered = false;
   livePanel.hidden = true;
 }
 
-function openLiveDiagnostic(diagnostic) {
+function openLiveDiagnostic(diagnostic, hovered = false) {
   if (!liveKey) return;
   const { path, source } = liveKey;
   shownLiveDiagnostic = diagnostic;
+  liveDiagnosticHovered = hovered;
   showStructuredDiagnostics(livePanel, { diagnostics: [diagnostic] }, new Map([[path, source]]));
   livePanel.hidden = false;
   positionLivePanel();

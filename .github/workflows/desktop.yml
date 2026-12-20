@@ -1,8 +1,9 @@
-name: Desktop builds and next release
+name: Desktop builds and releases
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
+    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -13,7 +14,28 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        if: github.ref_type == 'tag'
+        with:
+          fetch-depth: 0
+      - name: Validate stable tag
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(jq -er '.version' src-tauri/tauri.conf.json)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Stable tag $GITHUB_REF_NAME must match the Studio version v$version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Stable releases must be tagged from a commit on main."
+            exit 1
+          fi
+
   package:
+    needs: validate
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +66,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
       - name: Build macOS package
+        id: macos
         if: runner.os == 'macOS'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -75,11 +98,13 @@ jobs:
             app="src-tauri/target/release/bundle/macos/Mufi Studio.app"
             codesign --verify --strict "$app"
             xcrun stapler validate "$app"
+            echo "distribution=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Archive macOS app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && (github.ref_type != 'tag' || steps.macos.outputs.distribution == 'true')
         run: ditto -c -k --sequesterRsrc --keepParent "src-tauri/target/release/bundle/macos/Mufi Studio.app" src-tauri/target/release/bundle/Mufi-Studio-macOS.zip
       - uses: actions/upload-artifact@v7
+        if: runner.os != 'macOS' || github.ref_type != 'tag' || steps.macos.outputs.distribution == 'true'
         with:
           name: mufi-studio-${{ runner.os }}-${{ runner.arch }}
           path: |
@@ -91,7 +116,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || github.ref_type == 'tag')
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -102,7 +127,7 @@ jobs:
           pattern: mufi-studio-*
           path: release-assets
           merge-multiple: true
-      - name: Publish prerelease
+      - name: Publish desktop release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -113,6 +138,9 @@ jobs:
             while IFS= read -r -d '' asset; do
               matches+=("$asset")
             done < <(find release-assets -type f -name "*.$extension" -print0)
+            if [[ "$GITHUB_REF_TYPE" == tag && "$extension" == zip ]] && (( ${#matches[@]} == 0 )); then
+              continue
+            fi
             if (( ${#matches[@]} != 1 )); then
               echo "::error::Expected one .$extension package, found ${#matches[@]}"
               exit 1
@@ -120,16 +148,28 @@ jobs:
             assets+=("${matches[0]}")
           done
 
-          tag="next-experimental-$GITHUB_RUN_NUMBER"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${assets[@]}" --clobber
-          else
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists."
+              exit 0
+            fi
             gh release create "$tag" "${assets[@]}" \
-              --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title "Mufi Studio Next (build $GITHUB_RUN_NUMBER)" \
-              --notes "Experimental desktop build from commit \`$GITHUB_SHA\`. Includes macOS, Windows, and Linux packages."
+              --verify-tag --latest --title "Mufi Studio $tag" \
+              --notes "Includes Windows and Linux packages. Build on macOS using the [Studio source installer](https://studio.mufi-lang.org/#downloads). A macOS ZIP is included when it is signed and notarized."
+          else
+            tag="next-experimental-$GITHUB_RUN_NUMBER"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "${assets[@]}" --clobber
+            else
+              gh release create "$tag" "${assets[@]}" \
+                --target "$GITHUB_SHA" --prerelease --latest=false \
+                --title "Mufi Studio Next (build $GITHUB_RUN_NUMBER)" \
+                --notes "Experimental desktop build from commit \`$GITHUB_SHA\`. Includes macOS, Windows, and Linux packages."
+            fi
           fi
       - name: Remove previous experimental releases
+        if: github.ref == 'refs/heads/next'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
