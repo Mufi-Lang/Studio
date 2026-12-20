@@ -43,6 +43,15 @@ Desktop projects created in Studio are stored in the app's local storage. To mov
 between the web and desktop apps, use **Export project** and **Open project**
 with the same `.mufiproject` file.
 
+### Live compiler diagnostics
+
+Studio runs `mufiz lsp` in a worker using the bundled WASI compiler.
+Studio underlines errors while you edit. Hover an underline or click the
+status-bar error count to see a source excerpt and compiler suggestions. Go to Definition can
+follow imports into unsaved project files. Studio's
+project index provides autocomplete. The web and desktop editions share
+the same language server and compiler.
+
 ## Open the web app locally
 
 From the directory containing this README, run:
@@ -111,8 +120,21 @@ show their stdout in Output. The toolbar Run button always runs the project entr
 
 Trace reports appear in **Output**. The browser discards the generated trace CSV.
 
-Open **Settings** to change the current project's standard input and see
-the bundled MufiZ version and codename.
+Open **Settings** to search and preview themes, including Studio’s defaults, GitHub,
+One Dark, Dracula, Nord, Tokyo Night, Catppuccin, Gruvbox, Solarized, and Monokai.
+Set the editor
+font size, indentation style and width, and toggle line numbers, automatic
+completions, signature hints, and live diagnostics. Studio remembers these
+preferences across projects on the current browser or desktop installation.
+The current project keeps its own standard input. Settings also shows the
+bundled MufiZ version and codename.
+
+The editor palettes adapt colors from [GitHub Theme](https://github.com/primer/github-vscode-theme),
+[One Dark](https://github.com/atom/one-dark-syntax), [Dracula](https://draculatheme.com/contribute),
+[Nord](https://www.nordtheme.com/docs/colors-and-palettes/), [Tokyo Night](https://github.com/tokyo-night/tokyo-night-vscode-theme),
+[Catppuccin](https://catppuccin.com/palette/), [Gruvbox](https://github.com/morhetz/gruvbox),
+[Solarized](https://ethanschoonover.com/solarized/), and [Monokai](https://github.com/microsoft/vscode/tree/main/extensions/theme-monokai).
+
 **Build Docs** in the project menu runs `mufiz pm docs` with the open project's `mufi.zon` and
 `src/` files, then opens the generated overview and module pages.
 Use **View Docs** to reopen the last build for the current project. The desktop
@@ -121,7 +143,9 @@ Studio session. The editor highlights ZON manifests such as
 `mufi.zon`.
 
 Open **Compiler Command** with Ctrl/Command+Shift+P to run other CLI arguments.
-The toolbar Run button runs the selected entry file.
+The toolbar Run button runs the selected entry file. Choose **Format Project** in the project menu or **Edit → Format Project** on
+desktop to format all Mufi files in the current project. For folders opened on
+disk, use **Save Folder Changes** to write the formatted edits.
 
 The desktop app lists shortcuts in the **File**, **Edit**, **View**, and
 **Run** menus. On macOS, **Settings** is in the **Mufi Studio** menu.
@@ -152,7 +176,7 @@ JSON report. Commands that emit plain text still display their original output.
 ## REPL
 
 Choose **REPL** in the bottom dock beside **Output** and **Diagnostics**,
-use the REPL shortcut, or enter `--repl` in CLI arguments. Press Enter to
+use the REPL shortcut, or enter `repl` in CLI arguments. Press Enter to
 evaluate and Shift+Enter to add a line. For example, evaluate `var x = 40;`
 and then `print(x + 2);`. The REPL displays structured errors and suggestions
 below the console. Its reports also appear in **Diagnostics**, where errors

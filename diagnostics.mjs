@@ -1,3 +1,4 @@
+import { offsetForPosition } from "./language-server.mjs";
 import { normalizePath } from "./runtime.mjs";
 
 const encoder = new TextEncoder();
@@ -74,4 +75,32 @@ export function diagnosticRange(source, span) {
 
   // Textareas normalize CRLF when files are opened in the editor.
   return range?.map((offset) => source.slice(0, offset).replace(/\r\n?/g, "\n").length) ?? null;
+}
+
+
+// LSP locations use UTF-16 positions. Prefer the original compiler byte
+// spans and suggestions when the server provides its structured record.
+export function liveDiagnosticReport(outcome, path, source) {
+  return {
+    error: outcome.error,
+    diagnostics: (outcome.diagnostics ?? []).map(({ code, message, range, data }) => {
+      const start = offsetForPosition(source, range?.start);
+      const end = offsetForPosition(source, range?.end);
+      const bytesAt = (offset) => encoder.encode(source.slice(0, offset)).length;
+      return {
+        code: data?.code ?? code,
+        message: data?.message ?? message,
+        phase: "compile",
+        primarySpan: {
+          path,
+          line: data?.line ?? (range?.start ? range.start.line + 1 : null),
+          column: data?.column ?? (range?.start ? range.start.character + 1 : null),
+          startByte: data?.byte_span?.start ?? (start === null ? null : bytesAt(start)),
+          endByte: data?.byte_span?.end ?? (end === null ? null : bytesAt(end)),
+          length: data?.length,
+        },
+        suggestions: data?.suggestions ?? [],
+      };
+    }),
+  };
 }

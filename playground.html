@@ -13,7 +13,7 @@
       <div class="brand">
         <picture>
           <source media="(max-width: 640px)" srcset="./assets/branding/icon-dark.svg" />
-          <img src="./assets/branding/logo-dark.svg" alt="Mufi-lang" width="150" height="42" />
+          <img src="./assets/branding/logo-dark.svg" alt="Mufi-lang" width="150" height="42" id="studio-brand-logo" />
         </picture>
       </div>
       <div class="project-switcher">
@@ -30,6 +30,7 @@
             <button id="import-folder">Import folder</button>
             <button id="export-project">Export project</button>
             <hr />
+            <button id="format-project" disabled>Format Project</button>
             <button id="build-docs" disabled>Build Docs</button>
             <button id="view-docs" disabled>View Docs</button>
           </div>
@@ -100,6 +101,8 @@
               autocomplete="off"
               wrap="off"
             ></textarea>
+            <div id="live-error-marks"></div>
+            <section id="live-diagnostics" aria-label="Live compiler diagnostic" hidden></section>
             <div id="signature-help" role="status" hidden></div>
             <div id="completions" hidden>
               <div id="completion-list" role="listbox" aria-label="Code completions"></div>
@@ -193,6 +196,7 @@ Run a script to see its output.</pre
         >
           ▤ Output</button
         ><span id="result" role="status">Ready</span
+        ><button id="live-error-count" type="button" title="Show live diagnostics" hidden></button
         ><button id="undo-delete" hidden>Undo</button>
       </div>
       <div class="actions">
@@ -203,19 +207,74 @@ Run a script to see its output.</pre
       </div>
     </footer>
     <dialog id="settings-dialog" aria-labelledby="settings-title">
-      <h2 id="settings-title">Settings</h2>
+      <header class="settings-header">
+        <h2 id="settings-title">Settings</h2>
+      </header>
       <div class="settings-body">
-        <label for="stdin">Project standard input</label>
-        <textarea id="stdin" rows="4" placeholder="Text supplied to input()"></textarea>
-        <section class="compiler-settings" aria-labelledby="compiler-title">
-          <h3 id="compiler-title">Bundled compiler</h3>
-          <p id="compiler-version" role="status">Loading MufiZ version…</p>
-        </section>
+        <fieldset class="theme-settings">
+          <legend>Theme</legend>
+          <input id="theme-search" class="theme-search" type="search" aria-label="Search themes" placeholder="Search themes" autocomplete="off">
+          <div class="theme-grid" id="theme-grid"></div>
+          <p id="theme-no-results" role="status" hidden>No matching themes.</p>
+        </fieldset>
+        <div class="settings-columns">
+          <fieldset class="preference-group">
+            <legend>Editor</legend>
+            <label for="pref-font">Font size</label>
+            <input id="pref-font" data-preference="fontSize" type="number" min="10" max="24" step="1">
+            <label for="pref-indent-style">Indent with</label>
+            <select id="pref-indent-style" data-preference="indentStyle">
+              <option value="spaces">Spaces</option>
+              <option value="tabs">Tabs</option>
+            </select>
+            <label for="pref-indent-width">Indent width</label>
+            <select id="pref-indent-width" data-preference="indentWidth">
+              <option value="2">2</option>
+              <option value="4">4</option>
+              <option value="8">8</option>
+            </select>
+          </fieldset>
+          <fieldset class="preference-group preference-checks">
+            <legend>Editor assistance</legend>
+            <label class="check"><input type="checkbox" data-preference="lineNumbers"> Show line numbers</label>
+            <label class="check"><input type="checkbox" data-preference="autocomplete"> Suggest completions while typing</label>
+            <label class="check"><input type="checkbox" data-preference="signatureHelp"> Show function signatures</label>
+            <label class="check"><input type="checkbox" data-preference="liveDiagnostics"> Show live diagnostics</label>
+          </fieldset>
+        </div>
+        <div class="settings-columns settings-project">
+          <section class="compiler-settings" aria-labelledby="project-settings-title">
+            <h3 id="project-settings-title">Current project</h3>
+            <label for="stdin">Standard input</label>
+            <textarea id="stdin" rows="3" placeholder="Text supplied to input()"></textarea>
+          </section>
+          <section class="compiler-settings" aria-labelledby="compiler-title">
+            <h3 id="compiler-title">Bundled compiler</h3>
+            <p id="compiler-version" role="status">Loading MufiZ version…</p>
+          </section>
+        </div>
       </div>
-      <form class="actions" method="dialog">
-        <button autofocus>Done</button>
+      <form class="actions settings-actions" method="dialog">
+        <button id="reset-preferences" type="button">Reset preferences</button>
+        <button class="primary" autofocus>Done</button>
       </form>
     </dialog>
+    <template id="theme-option">
+      <label class="theme-option">
+        <input type="radio" name="studio-theme" data-preference="theme">
+        <span class="theme-card">
+          <span class="theme-previews" aria-hidden="true"></span>
+          <span class="theme-label"></span>
+        </span>
+      </label>
+    </template>
+    <template id="theme-preview">
+      <span class="theme-preview-bar"><span></span><span></span><span></span></span>
+      <span class="theme-preview-editor">
+        <span class="theme-preview-sidebar"><i></i><i></i><i></i></span>
+        <code class="theme-preview-code"><span class="token-keyword">var</span> n = <span class="token-number">2</span>;<br><span class="token-call">print</span>(n);</code>
+      </span>
+    </template>
     <dialog id="command-dialog" aria-labelledby="command-title">
       <form id="cli-form">
         <h2 id="command-title">Compiler command</h2>

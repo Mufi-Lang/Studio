@@ -1,13 +1,14 @@
 import { canOpenDirectory, directoryChanges, openDirectory, validateDirectoryPath } from "./directory-workspace.mjs";
-import { cleanDiagnosticText, diagnosticPath, diagnosticRange, parseDiagnostics } from "./diagnostics.mjs";
+import { cleanDiagnosticText, diagnosticPath, diagnosticRange, liveDiagnosticReport, parseDiagnostics } from "./diagnostics.mjs";
 import { activeCall, createProjectIndex } from "./project-symbols.mjs";
 import {
   completionRange,
   keywords,
   matchCompletions,
-  readStdlibCompletions,
 } from "./completions.mjs";
 import { createWorker } from "./create-worker.mjs";
+import { createLanguageServer, offsetForPosition, positionForOffset } from "./language-server.mjs";
+import { normalizePreferences, preferenceDefaults, studioThemes } from "./preferences.mjs";
 import { isGeneratedTrace, normalizePath, traceFile } from "./runtime.mjs";
 
 const $ = (selector) => document.querySelector(selector);
@@ -15,6 +16,15 @@ const editor = $("#editor");
 const completionPopup = $("#completions");
 const signatureHelp = $("#signature-help");
 const projectSymbols = createProjectIndex();
+const languageServer = createLanguageServer(createWorker, () => wasm);
+const livePanel = $("#live-diagnostics");
+const liveMarks = $("#live-error-marks");
+let shownLiveDiagnostic;
+const liveErrorCount = $("#live-error-count");
+let liveDiagnostics;
+let liveKey;
+let liveTimer;
+let livePending = false;
 const completionList = $("#completion-list");
 const completionDescription = $("#completion-description");
 let coreCompletions = new Map();
@@ -22,10 +32,63 @@ let completion;
 let insertingCompletion = false;
 const runtimeStatus = $("#runtime-status");
 const settingsDialog = $("#settings-dialog");
+const preferenceKey = "mufi-studio-preferences-v1";
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+const themeSearch = $("#theme-search");
+const themeGrid = $("#theme-grid");
+const themeOption = $("#theme-option");
+const themePreview = $("#theme-preview");
+const themeCards = new Map();
+for (const theme of studioThemes) {
+  const card = themeOption.content.firstElementChild.cloneNode(true);
+  const input = card.querySelector("input");
+  input.value = theme.id;
+  input.setAttribute("aria-label", theme.label);
+  const label = card.querySelector(".theme-label");
+  label.textContent = theme.label;
+  const previews = card.querySelector(".theme-previews");
+  const isSystem = theme.id === "system";
+  if (isSystem) {
+    const detail = document.createElement("span");
+    detail.className = "theme-detail";
+    detail.textContent = "Follows device";
+    label.append(detail);
+    previews.classList.add("theme-previews-split");
+  }
+  for (const palette of isSystem ? studioThemes.filter(({ id }) => id === "light" || id === "dark") : [theme]) {
+    const preview = document.createElement("span");
+    preview.className = "theme-preview";
+    preview.dataset.theme = palette.id;
+    preview.dataset.themeBase = palette.scheme;
+    preview.append(themePreview.content.cloneNode(true));
+    previews.append(preview);
+  }
+  themeCards.set(theme.label.toLowerCase(), card);
+  themeGrid.append(card);
+}
+const preferenceFields = [...settingsDialog.querySelectorAll("[data-preference]")];
+themeSearch.addEventListener("input", () => {
+  const query = themeSearch.value.trim().toLowerCase();
+  let found = false;
+  for (const [label, card] of themeCards) {
+    card.hidden = !label.includes(query);
+    found ||= !card.hidden;
+  }
+  $("#theme-no-results").hidden = found;
+  themeGrid.scrollTop = 0;
+});
+let preferences = preferenceDefaults;
+try {
+  preferences = normalizePreferences(JSON.parse(localStorage.getItem(preferenceKey)));
+} catch {
+  // Defaults still work when persistence is unavailable.
+}
+
 const commandDialog = $("#command-dialog");
 const argumentField = $("#arguments");
 const docsDialog = $("#docs-dialog");
 const buildDocsButton = $("#build-docs");
+const formatProjectButton = $("#format-project");
 const viewDocsButton = $("#view-docs");
 const docsPage = $("#docs-page");
 const docsContent = $("#docs-content");
@@ -156,6 +219,7 @@ function save() {
     tabs: openFiles,
   });
   updateDirectoryActions();
+  scheduleLiveDiagnostics();
   if (directoryProjects.has(projectId)) return;
   try {
     localStorage.setItem(
@@ -339,34 +403,54 @@ function splitArguments(text) {
 }
 
 const fileActions = {
-  run: "-r",
-  format: "--fmt",
+  format: "fmt",
   analyze: "--analyze-bytecode",
   trace: "--trace-sequences",
 };
 
+function firstOperand(args) {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--") return { index: index + 1, literal: true };
+    if (arg === "--output-file") index++;
+    else if (!arg.startsWith("-")) return { index, literal: false };
+  }
+  return { index: args.length, literal: false };
+}
+
 function command(action) {
   if (action === "custom") {
     const args = splitArguments(argumentField.value);
-    if (args.includes("-r") || args.includes("--run")) {
-      if (!args.includes("--output-file")) args.push("--output-file", "log.txt");
-      if (!args.some((arg) => ["-h", "--help", "-v", "--version", "--repl", "--diagnostics=json"].includes(arg))) {
-        args.push("--diagnostics=json");
-      }
+    const { index, literal } = firstOperand(args);
+    const operand = args[index];
+    const nonRunOptions = ["-h", "--help", "-v", "--version",
+      "--analyze-bytecode", "--trace-sequences"];
+    const hasOption = (option) => {
+      const end = args.indexOf("--");
+      return (end < 0 ? args : args.slice(0, end)).includes(option);
+    };
+    if (operand && (literal || !["fmt", "repl", "pm", "lsp"].includes(operand)) &&
+        !nonRunOptions.some(hasOption)) {
+      // Keep injected options ahead of any explicit end-of-options marker.
+      if (!hasOption("--output-file")) args.unshift("--output-file", "log.txt");
+      if (!hasOption("--diagnostics=json")) args.unshift("--diagnostics=json");
     }
     return args;
   }
-  const args =
-    action === "repl"
-      ? ["--repl"]
-      : [fileActions[action], action === "run" ? entry : active];
-  if (action === "run") args.push("--diagnostics=json");
+  if (action === "format-project") return ["fmt", "."];
+  const args = action === "run" ? [entry, "--diagnostics=json"]
+    : action === "repl" ? ["repl"] : [fileActions[action], active];
   if (action === "run" || action === "repl")
     args.push("--output-file", "log.txt");
   return args;
 }
 
+function hasProjectSources() {
+  return [...files.keys()].some((path) => path.endsWith(".mufi"));
+}
+
 function updateEntry() {
+  formatProjectButton.disabled = !wasm || Boolean(worker) || !hasProjectSources();
   const scripts = [...files.keys()].filter((name) =>
     name.toLowerCase().endsWith(".mufi"),
   );
@@ -424,15 +508,32 @@ function updatePosition() {
   $("#position").textContent = active
     ? `Ln ${before.length}, Col ${before.at(-1).length + 1}`
     : "";
+  updateGutter();
+  updateHighlight();
+  positionLiveDiagnostics();
+}
+
+function updateGutter() {
   const lines = active ? editor.value.split("\n").length : 0;
+  const errorLines = new Set(liveDiagnostics?.diagnostics.map(({ primarySpan }) => primarySpan.line));
   const gutter = $("#line-numbers");
-  if (gutter.dataset.lines !== String(lines)) {
-    gutter.textContent =
-      Array.from({ length: lines }, (_, index) => index + 1).join("\n") + "\n";
-    gutter.dataset.lines = lines;
+  const key = [lines, ...errorLines].join(",");
+  if (gutter.dataset.lines !== key) {
+    gutter.dataset.lines = key;
+    const fragment = document.createDocumentFragment();
+    for (let line = 1; line <= lines; line++) {
+      if (errorLines.has(line)) {
+        const marker = document.createElement("span");
+        marker.className = "diagnostic-gutter-line";
+        marker.textContent = String(line);
+        fragment.append(marker, "\n");
+      } else {
+        fragment.append(String(line), "\n");
+      }
+    }
+    gutter.replaceChildren(fragment);
   }
   gutter.scrollTop = editor.scrollTop;
-  updateHighlight();
 }
 
 function workspaceFiles() {
@@ -577,6 +678,14 @@ function openRepl() {
   replSource.focus();
 }
 
+liveErrorCount.onclick = () => {
+  const diagnostic = liveDiagnostics?.diagnostics[0];
+  if (!diagnostic || !liveKey) return;
+  const range = diagnosticRange(liveKey.source, diagnostic.primarySpan);
+  if (range) revealEditorRange(liveKey.path, ...range);
+  openLiveDiagnostic(diagnostic);
+};
+
 function toggleDock() {
   setDock($(".studio").classList.contains("dock-hidden"));
 }
@@ -653,15 +762,15 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
       row.type = "button";
       row.onclick = () => reveal(path, source, range);
     }
-    const location = document.createElement("span");
-    location.className = "diagnostic-location";
-    location.textContent = [
-      diagnostic.code,
-      span?.path && [span.path, span.line, span.column].filter(Boolean).join(":"),
-    ].filter(Boolean).join(" · ");
+    if (span?.path) {
+      const location = document.createElement("span");
+      location.className = "diagnostic-location";
+      location.textContent = [span.path, span.line, span.column].filter(Boolean).join(":");
+      row.append(location);
+    }
     const message = document.createElement("span");
     message.textContent = diagnostic.message;
-    row.append(location, message);
+    row.append(message);
     if (range) row.append(diagnosticExcerpt(source, range));
     for (const suggestion of diagnostic.suggestions ?? []) {
       if (typeof suggestion?.message !== "string") continue;
@@ -700,6 +809,101 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
   if (report.truncated) appendMessage("Some diagnostics were omitted.");
 }
 
+function scheduleLiveDiagnostics() {
+  if (!wasm) return;
+  const capture = preferences.liveDiagnostics && active?.toLowerCase().endsWith(".mufi")
+    ? { project: projectId, path: active, source: files.get(active) } : null;
+  if (capture?.project === liveKey?.project && capture?.path === liveKey?.path &&
+      capture?.source === liveKey?.source) return;
+  liveKey = capture;
+  liveDiagnostics = undefined;
+  renderLiveDiagnostics();
+  clearTimeout(liveTimer);
+  if (capture && !livePending) liveTimer = setTimeout(refreshLiveDiagnostics, 350);
+}
+
+async function refreshLiveDiagnostics() {
+  const captured = liveKey;
+  if (!captured || livePending) return;
+  livePending = true;
+  const outcome = await languageServer.diagnostics(captured.path, captured.source);
+  livePending = false;
+  if (captured !== liveKey) {
+    if (liveKey) liveTimer = setTimeout(refreshLiveDiagnostics, 350);
+    return;
+  }
+  liveDiagnostics = liveDiagnosticReport(outcome, captured.path, captured.source);
+  renderLiveDiagnostics();
+}
+
+function renderLiveDiagnostics() {
+  const count = liveDiagnostics?.diagnostics.length ?? 0;
+  liveErrorCount.hidden = count === 0;
+  liveErrorCount.textContent = count === 1 ? "1 error" : `${count} errors`;
+  closeLiveDiagnostic();
+  updateGutter();
+  positionLiveDiagnostics();
+}
+
+function liveRange(diagnostic) {
+  if (!liveKey || liveKey.project !== projectId || liveKey.path !== active) return null;
+  const offsets = diagnosticRange(liveKey.source, diagnostic.primarySpan);
+  return offsets ? editorTextRange(...offsets) : null;
+}
+
+function positionLiveDiagnostics() {
+  const bounds = liveMarks.getBoundingClientRect();
+  const markers = [];
+  for (const diagnostic of liveDiagnostics?.diagnostics ?? []) {
+    const range = liveRange(diagnostic);
+    if (!range) continue;
+    for (const rect of range.getClientRects()) {
+      if (rect.bottom < bounds.top || rect.bottom > bounds.bottom ||
+          rect.right < bounds.left || rect.left >= bounds.right) continue;
+      const left = Math.max(bounds.left, rect.left);
+      const width = Math.min(bounds.right - left, Math.max(8, rect.right - left));
+      const mark = document.createElement("span");
+      mark.className = "diagnostic-squiggle";
+      mark.title = diagnostic.message;
+      mark.style.left = `${left - bounds.left}px`;
+      mark.style.top = `${rect.bottom - bounds.top - 3}px`;
+      mark.style.width = `${width}px`;
+      mark.onmouseenter = () => openLiveDiagnostic(diagnostic);
+      mark.onclick = () => openLiveDiagnostic(diagnostic);
+      markers.push(mark);
+    }
+  }
+  liveMarks.replaceChildren(...markers);
+  if (shownLiveDiagnostic) positionLivePanel();
+}
+
+function closeLiveDiagnostic() {
+  shownLiveDiagnostic = undefined;
+  livePanel.hidden = true;
+}
+
+function openLiveDiagnostic(diagnostic) {
+  if (!liveKey) return;
+  const { path, source } = liveKey;
+  shownLiveDiagnostic = diagnostic;
+  showStructuredDiagnostics(livePanel, { diagnostics: [diagnostic] }, new Map([[path, source]]));
+  livePanel.hidden = false;
+  positionLivePanel();
+}
+
+function positionLivePanel() {
+  const rect = liveRange(shownLiveDiagnostic)?.getClientRects()[0];
+  const bounds = liveMarks.getBoundingClientRect();
+  if (!rect || rect.bottom < bounds.top || rect.top > bounds.bottom) {
+    closeLiveDiagnostic();
+    return;
+  }
+  livePanel.style.left = `${Math.max(0, Math.min(rect.left - bounds.left,
+    bounds.width - livePanel.offsetWidth))}px`;
+  livePanel.style.top = `${Math.max(0, rect.bottom + livePanel.offsetHeight <= bounds.bottom
+    ? rect.bottom - bounds.top : rect.top - bounds.top - livePanel.offsetHeight)}px`;
+}
+
 function selectTab(tab) {
   activeTab = tab;
   for (const button of document.querySelectorAll("[data-tab]"))
@@ -725,6 +929,7 @@ function selectTab(tab) {
 
 const lockedControls = [
   "#new-file",
+  "#format-project",
   "#import-file",
   "#new-project",
   "#open-project",
@@ -772,7 +977,8 @@ function fail(message) {
 
 function run(action = "run") {
   if (!wasm || worker) return;
-  if (action === "run" && !entry) {
+  const formatProject = action === "format-project";
+  if ((action === "run" && !entry) || (formatProject && !hasProjectSources())) {
     fail("Add a .mufi file to this project first.");
     return;
   }
@@ -796,7 +1002,8 @@ function run(action = "run") {
     return;
   }
   const repl = action === "repl";
-  if (!repl && args.includes("--repl")) {
+  const { index: operandIndex, literal } = firstOperand(args);
+  if (!repl && !literal && args[operandIndex] === "repl") {
     openRepl();
     return;
   }
@@ -822,8 +1029,10 @@ function run(action = "run") {
   }
 
   const sourceFiles = new Map(files);
-  setDock(true);
-  selectTab(repl ? "repl" : "output");
+  if (!formatProject) {
+    setDock(true);
+    selectTab(repl ? "repl" : "output");
+  }
   started = performance.now();
   if (repl) replWorker ??= createWorker();
   worker = repl ? replWorker : createWorker();
@@ -836,10 +1045,11 @@ function run(action = "run") {
   updateDirectoryActions();
   updateUndo();
   viewFiles();
-  $("#result").textContent = repl ? "Evaluating…" : "Running…";
+  $("#result").textContent = formatProject ? "Formatting project…" : repl ? "Evaluating…" : "Running…";
   if (repl) $("#repl-status").textContent = "Evaluating…";
   timeout = setTimeout(() => stop("Stopped after 12 seconds"), 12000);
   worker.onerror = (event) => {
+    if (formatProject) setDock(true);
     outputs = {
       stdout: "",
       stderr: event.message || "The WebAssembly worker failed.",
@@ -858,7 +1068,8 @@ function run(action = "run") {
       );
     const report = (repl || args.includes("--diagnostics=json")) && !data.error
       ? parseDiagnostics(data.stderr || "") : null;
-    outputs = {
+    const preserveOutput = formatProject && data.code === 0;
+    if (!preserveOutput) outputs = {
       stdout: data.stdout || "",
       stderr: report ? data.stderr : cleanDiagnosticText([data.stderr, data.error].filter(Boolean).join("\n")),
       report,
@@ -868,14 +1079,25 @@ function run(action = "run") {
     };
     if (data.files && directoryProjects.has(projectId)) {
       if (writesLog && Object.hasOwn(data.files, "log.txt")) files.set("log.txt", data.files["log.txt"]);
-      const formatIndex = repl ? -1 : args.indexOf("--fmt");
-      const formattedPath = formatIndex < 0 ? null : args[formatIndex + 1];
-      if (data.code === 0 && files.has(formattedPath) && Object.hasOwn(data.files, formattedPath))
-        files.set(formattedPath, data.files[formattedPath]);
+      if (!repl && !literal && args[operandIndex] === "fmt") {
+        // A directory format can update some files before reporting an error.
+        for (const path of files.keys()) {
+          if (Object.hasOwn(data.files, path)) files.set(path, data.files[path]);
+        }
+      }
     } else if (data.files) {
       files = new Map(Object.entries(data.files));
     }
     selectFile(active);
+    if (preserveOutput) {
+      let formatted = 0;
+      for (const [path, text] of sourceFiles)
+        if (path.endsWith(".mufi") && files.get(path) !== text) formatted++;
+      $("#result").textContent = formatted === 0 ? "Project already formatted"
+        : `Formatted ${formatted} ${formatted === 1 ? "file" : "files"}`;
+      return;
+    }
+    if (formatProject) setDock(true);
     outputFromLog = writesLog;
     if (repl) {
       if (data.code === 0) replSource.value = "";
@@ -911,22 +1133,31 @@ function closeCompletions() {
   editor.removeAttribute("aria-activedescendant");
 }
 
-function positionCompletions(popup = completionPopup) {
-  const layer = $("#highlight");
-  const bounds = layer.getBoundingClientRect();
-  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
-  let offset = editor.selectionStart;
-  let node = walker.nextNode();
-  // At a token boundary, prefer the preceding text unless it ends on a new line.
-  while (node && (offset > node.length ||
-      (offset === node.length && (!node.length || node.data.endsWith("\n"))))) {
-    offset -= node.length;
-    node = walker.nextNode();
-  }
-  if (!node) return closeCompletions();
+function editorTextRange(start, end = start) {
+  const walker = document.createTreeWalker($("#highlight"), NodeFilter.SHOW_TEXT);
   const range = document.createRange();
-  range.setStart(node, offset);
-  range.collapse(true);
+  let offset = 0;
+  let started = false;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const limit = offset + node.length;
+    // At a boundary after a newline, use the next line's text node.
+    if (!started && (start < limit || (start === limit && !node.data.endsWith("\n")))) {
+      range.setStart(node, start - offset);
+      started = true;
+    }
+    if (started && end <= limit) {
+      range.setEnd(node, end - offset);
+      return range;
+    }
+    offset = limit;
+  }
+  return null;
+}
+
+function positionCompletions(popup = completionPopup) {
+  const bounds = $("#highlight").getBoundingClientRect();
+  const range = editorTextRange(editor.selectionStart);
+  if (!range) return closeCompletions();
   const caret = range.getBoundingClientRect();
   if (caret.bottom < bounds.top || caret.top > bounds.bottom ||
       caret.left < bounds.left || caret.left > bounds.right)
@@ -961,7 +1192,7 @@ function stdlibCompletions() {
 
 function showSignatureHelp() {
   signatureHelp.hidden = true;
-  if (!active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
+  if (!preferences.signatureHelp || !active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
       editor.selectionStart !== editor.selectionEnd) return;
   const call = activeCall(editor.value, editor.selectionStart);
   if (!call) return;
@@ -986,10 +1217,28 @@ function showSignatureHelp() {
   positionCompletions(signatureHelp);
 }
 
-function goToDefinition() {
+async function goToDefinition() {
   if (!active?.toLowerCase().endsWith(".mufi") || worker) return;
   const source = editor.value;
-  const range = completionRange(source, editor.selectionStart, true);
+  const cursor = editor.selectionStart;
+  if (wasm) {
+    const requestedProject = projectId;
+    const path = active;
+    const snapshot = new Map(files);
+    const location = await languageServer.definition(snapshot, path, positionForOffset(source, cursor));
+    if (projectId !== requestedProject || active !== path || editor.value !== source ||
+        editor.selectionStart !== cursor || worker) return;
+    const target = snapshot.get(location?.path);
+    if (target !== undefined && target === files.get(location.path)) {
+      const start = offsetForPosition(target, location.range?.start);
+      const end = offsetForPosition(target, location.range?.end);
+      if (start != null && end != null) {
+        revealEditorRange(location.path, start, end);
+        return;
+      }
+    }
+  }
+  const range = completionRange(source, cursor, true);
   if (!range) return;
   const entry = projectSymbols(files, active, range.from, range.qualifier)
     .get(source.slice(range.from, range.to));
@@ -1016,6 +1265,12 @@ function showCompletions(explicit = false) {
   if (!active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
       editor.selectionStart !== editor.selectionEnd)
     return closeCompletions();
+
+  if (!explicit && !preferences.autocomplete) {
+    closeCompletions();
+    showSignatureHelp();
+    return;
+  }
 
   const range = completionRange(editor.value, editor.selectionStart, explicit);
   const project = range && projectSymbols(files, active, range.from, range.qualifier);
@@ -1093,7 +1348,17 @@ editor.addEventListener("scroll", () => {
   if (completion) positionCompletions();
   else if (!signatureHelp.hidden) positionCompletions(signatureHelp);
 });
-window.addEventListener("resize", closeCompletions);
+window.addEventListener("resize", () => {
+  closeCompletions();
+  positionLiveDiagnostics();
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!livePanel.contains(event.target) && !liveMarks.contains(event.target) &&
+      event.target !== liveErrorCount) closeLiveDiagnostic();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeLiveDiagnostic();
+});
 editor.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
   if ((event.ctrlKey || event.metaKey) && event.altKey &&
@@ -1135,7 +1400,7 @@ editor.addEventListener("keydown", (event) => {
   if (event.key === "Tab" && !event.shiftKey && !editor.readOnly) {
     event.preventDefault();
     editor.setRangeText(
-      "    ",
+      preferences.indentStyle === "tabs" ? "\t" : " ".repeat(preferences.indentWidth),
       editor.selectionStart,
       editor.selectionEnd,
       "end",
@@ -1143,9 +1408,65 @@ editor.addEventListener("keydown", (event) => {
     editor.dispatchEvent(new Event("input"));
   }
 });
+function applyTheme() {
+  const theme = preferences.theme === "system" ? (systemTheme.matches ? "dark" : "light") : preferences.theme;
+  const scheme = studioThemes.find(({ id }) => id === theme).scheme;
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.themeBase = scheme;
+  $("#studio-brand-logo").src = scheme === "light"
+    ? "./assets/branding/logo-light.svg" : "./assets/branding/logo-dark.svg";
+}
+
+function applyPreferences() {
+  applyTheme();
+  const style = document.documentElement.style;
+  style.setProperty("--editor-font-size", `${preferences.fontSize}px`);
+  style.setProperty("--editor-tab-size", preferences.indentWidth);
+  $("#line-numbers").hidden = !preferences.lineNumbers;
+  for (const field of preferenceFields) {
+    const value = preferences[field.dataset.preference];
+    if (field.type === "radio") field.checked = field.value === value;
+    else if (field.type === "checkbox") field.checked = value;
+    else field.value = String(value);
+  }
+  closeCompletions();
+  scheduleLiveDiagnostics();
+  updatePosition();
+}
+
+function savePreferences(values) {
+  preferences = normalizePreferences(values);
+  try {
+    localStorage.setItem(preferenceKey, JSON.stringify(preferences));
+  } catch {
+    $("#result").textContent = "Preferences are available for this session.";
+  }
+  applyPreferences();
+}
+
+for (const field of preferenceFields) {
+  field.addEventListener("change", () => {
+    if (field.type === "radio" && !field.checked) return;
+    const key = field.dataset.preference;
+    const value = field.type === "checkbox" ? field.checked
+      : typeof preferenceDefaults[key] === "number" ? Number(field.value) : field.value;
+    savePreferences({ ...preferences, [key]: value });
+  });
+}
+$("#reset-preferences").onclick = () => savePreferences(preferenceDefaults);
+systemTheme.addEventListener("change", () => {
+  if (preferences.theme === "system") applyTheme();
+});
+applyPreferences();
+
 function openSettings() {
-  if (!worker && !document.querySelector("dialog[open]"))
-    settingsDialog.showModal();
+  if (worker || document.querySelector("dialog[open]")) return;
+  themeSearch.value = "";
+  themeSearch.dispatchEvent(new Event("input"));
+  settingsDialog.showModal();
+  const card = themeGrid.querySelector("input:checked")?.closest(".theme-option");
+  if (card && card.getBoundingClientRect().bottom > themeGrid.getBoundingClientRect().bottom)
+    themeGrid.scrollTop = card.getBoundingClientRect().top - themeGrid.getBoundingClientRect().top;
 }
 
 $("#settings").onclick = openSettings;
@@ -1188,6 +1509,7 @@ window.addEventListener("studio-menu", ({ detail }) => {
       stopButton.click();
       break;
     case "format":
+    case "format-project":
     case "trace":
     case "analyze":
       run(detail);
@@ -1297,6 +1619,7 @@ $("#save-output").onclick = () => {
     !isOutput && outputs.report ? "application/json" : "text/plain;charset=utf-8",
   );
 };
+formatProjectButton.onclick = () => run("format-project");
 $("#clear").onclick = () => {
   if (activeTab === "repl" || (activeTab === "output" && outputFromLog)) {
     if (files.has("log.txt")) files.set("log.txt", "");
@@ -1612,14 +1935,18 @@ const replLoading = loadWasm("./repl.wasm")
   .catch(() => {});
 try {
   wasm = await loadWasm("./mufiz.wasm");
+  updateEntry();
+  scheduleLiveDiagnostics();
   buildDocsButton.disabled = false;
   void compilerTask(["--version"]).then(
     ({ text }) => { $("#compiler-version").textContent = text || "Version unavailable"; },
     () => { $("#compiler-version").textContent = "Version unavailable"; },
   );
-  void compilerTask(["--docs"]).then(
-    ({ text }) => {
-      coreCompletions = readStdlibCompletions(text, new Set(["core", "io", "types", "math", "utils"]));
+  void languageServer.stdlib().then(
+    (entries) => {
+      const globals = new Set(["core", "io", "types", "math", "utils"]);
+      coreCompletions = new Map(entries.filter(({ module }) => globals.has(module))
+        .map((entry) => [entry.name, entry]));
       if (completion) showCompletions();
     },
     () => {},

@@ -29,13 +29,13 @@ export function normalizePath(path) {
   return result;
 }
 
-function capture() {
+function capture(limit = outputLimit) {
   const decoder = new TextDecoder();
   let size = 0;
   let truncated = false;
   let text = "";
   const device = new ConsoleStdout((bytes) => {
-    const available = Math.max(0, outputLimit - size);
+    const available = Math.max(0, limit - size);
     text += decoder.decode(bytes.subarray(0, available), { stream: true });
     size += Math.min(bytes.length, available);
     truncated ||= bytes.length > available;
@@ -72,7 +72,7 @@ function loadFiles(root, files) {
 function createHost(args, files, stdin) {
   const root = new PreopenDirectory(".", []);
   loadFiles(root, files);
-  const stdout = capture();
+  const stdout = capture(args[0] === "lsp" ? 4 * 1024 * 1024 : outputLimit);
   const stderr = capture();
   const wasi = new WASI(
     ["mufiz", ...args],
