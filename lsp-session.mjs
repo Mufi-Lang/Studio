@@ -32,7 +32,7 @@ function fileUri(path) {
   return "file:///workspace/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
-export async function runLanguageServer(module, { files, active, position }) {
+export async function runLanguageServer(module, { files, active, position, feature = "definition" }) {
   const activeUri = fileUri(active);
   const documents = position ? Object.entries(files) : [[active, files[active]]];
   const messages = [];
@@ -45,10 +45,13 @@ export async function runLanguageServer(module, { files, active, position }) {
     }));
   }
   if (position)
-    messages.push(packet("textDocument/definition", {
+    messages.push(packet(`textDocument/${feature}`, {
       textDocument: { uri: activeUri }, position,
     }, 2));
-  const results = await session(module, messages);
+  const results = await session(module, messages, feature === "definition");
+  const response = results.find(({ id }) => id === 2);
+  if (feature !== "definition")
+    return { [feature]: response?.result };
   let diagnostics = [];
   let definition = null;
   for (const response of results) {
@@ -69,10 +72,11 @@ export async function readStdlib(module) {
   return entries;
 }
 
-async function session(module, messages) {
+async function session(module, messages, publishDiagnostics = false) {
   const stdin = [
     packet("initialize", {
       rootUri: "file:///workspace",
+      initializationOptions: { publishDiagnostics },
       capabilities: { general: { positionEncodings: ["utf-16"] } },
     }, 1),
     packet("initialized", {}),

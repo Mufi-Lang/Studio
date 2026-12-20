@@ -31,6 +31,7 @@ const completionList = $("#completion-list");
 const completionDescription = $("#completion-description");
 let coreCompletions = new Map();
 let completion;
+let completionRequest = 0;
 let insertingCompletion = false;
 const runtimeStatus = $("#runtime-status");
 const settingsDialog = $("#settings-dialog");
@@ -1148,6 +1149,7 @@ function run(action = "run") {
 }
 
 function closeCompletions() {
+  completionRequest++;
   completion = undefined;
   completionPopup.hidden = true;
   signatureHelp.hidden = true;
@@ -1211,28 +1213,52 @@ function stdlibCompletions() {
   return coreCompletions;
 }
 
-function showSignatureHelp() {
+function editorRequest() {
+  const request = completionRequest;
+  const path = active;
+  const source = editor.value;
+  const cursor = editor.selectionStart;
+  const project = projectId;
+  return {
+    path, source, cursor,
+    position: positionForOffset(source, cursor),
+    current: () => completionRequest === request && active === path && projectId === project &&
+      editor.value === source && editor.selectionStart === cursor && editor.selectionEnd === cursor,
+  };
+}
+
+async function showSignatureHelp() {
   signatureHelp.hidden = true;
   if (!preferences.signatureHelp || !active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
       editor.selectionStart !== editor.selectionEnd) return;
-  const call = activeCall(editor.value, editor.selectionStart);
+  const request = editorRequest();
+  const call = activeCall(request.source, request.cursor);
   if (!call) return;
-  const project = projectSymbols(files, active, editor.selectionStart, call.qualifier);
+  const help = await languageServer.signatureHelp(files, request.path, request.position);
+  if (!request.current() || completion) return;
+  if (help !== undefined) {
+    const signature = help?.signatures[help.activeSignature ?? 0];
+    if (signature)
+      renderSignature(signature.label, signature.parameters.map(({ label }) => label), help.activeParameter);
+    return;
+  }
+  const project = projectSymbols(files, active, request.cursor, call.qualifier);
   const entry = project.get(call.name) ||
     (!call.qualifier ? stdlibCompletions().get(call.name) : undefined);
   if (!entry?.signature) return;
-  const open = entry.signature.indexOf("(");
-  const close = entry.signature.lastIndexOf(")");
-  const args = entry.signature.slice(open + 1, close).split(", ");
-  const parameter = args[call.argument];
-  signatureHelp.textContent = entry.signature;
+  const args = entry.signature.slice(entry.signature.indexOf("(") + 1, entry.signature.lastIndexOf(")")).split(", ");
+  renderSignature(entry.signature, args, call.argument);
+}
+
+function renderSignature(label, args, argument) {
+  signatureHelp.textContent = label;
+  const parameter = args[argument];
   if (parameter) {
-    const start = open + 1 + args.slice(0, call.argument)
+    const start = label.indexOf("(") + 1 + args.slice(0, argument)
       .reduce((length, arg) => length + arg.length + 2, 0);
     const strong = document.createElement("strong");
     strong.textContent = parameter;
-    signatureHelp.replaceChildren(entry.signature.slice(0, start), strong,
-      entry.signature.slice(start + parameter.length));
+    signatureHelp.replaceChildren(label.slice(0, start), strong, label.slice(start + parameter.length));
   }
   signatureHelp.hidden = false;
   positionCompletions(signatureHelp);
@@ -1282,25 +1308,39 @@ function revealEditorRange(path, start, end) {
   updatePosition();
 }
 
-function showCompletions(explicit = false) {
+async function showCompletions(explicit = false) {
+  closeCompletions();
   if (!active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
       editor.selectionStart !== editor.selectionEnd)
     return closeCompletions();
 
-  if (!explicit && !preferences.autocomplete) {
-    closeCompletions();
-    showSignatureHelp();
-    return;
-  }
+  if (!explicit && !preferences.autocomplete) return showSignatureHelp();
 
-  const range = completionRange(editor.value, editor.selectionStart, explicit);
-  const project = range && projectSymbols(files, active, range.from, range.qualifier);
-  if (range && project.get(range.prefix)?.path === active &&
-      project.get(range.prefix).offset === range.from)
-    project.delete(range.prefix);
-  const matches = range ? matchCompletions(
-    range.prefix, stdlibCompletions(), project, Boolean(range.qualifier),
-  ) : [];
+  const request = editorRequest();
+  const range = completionRange(request.source, request.cursor, explicit);
+  if (!range) return showSignatureHelp();
+  if (!explicit) await new Promise((resolve) => setTimeout(resolve, 90));
+  if (!request.current()) return;
+  const items = await languageServer.completion(files, request.path, request.position);
+  if (!request.current()) return;
+  let matches;
+  if (items === undefined) {
+    const project = projectSymbols(files, active, range.from, range.qualifier);
+    const exact = project.get(range.prefix);
+    if (exact?.path === active && exact.offset === range.from) project.delete(range.prefix);
+    matches = matchCompletions(range.prefix, stdlibCompletions(), project, Boolean(range.qualifier));
+  } else {
+    matches = items.slice().sort((a, b) => a.sortText.localeCompare(b.sortText)).slice(0, 8).map((item) => ({
+      name: item.textEdit.newText,
+      kind: ({ 3: "function", 6: "variable", 7: "class", 9: "module", 14: "keyword", 21: "constant" })[item.kind],
+      signature: item.kind === 3 && item.detail.startsWith(`${item.label}(`) ? item.detail : undefined,
+      description: item.documentation || (item.detail !== "keyword" ? item.detail : ""),
+      range: {
+        from: offsetForPosition(request.source, item.textEdit.range.start),
+        to: offsetForPosition(request.source, item.textEdit.range.end),
+      },
+    }));
+  }
   if (!matches.length || (!explicit && matches.length === 1 &&
       !matches[0].signature && matches[0].name === range.prefix)) {
     closeCompletions();
@@ -1331,8 +1371,9 @@ function showCompletions(explicit = false) {
 
 function acceptCompletion(index) {
   if (!completion || editor.readOnly) return;
-  const { matches, range } = completion;
+  const { matches } = completion;
   const entry = matches[index];
+  const range = entry.range || completion.range;
   const addParens = entry.signature && !/^\s*\(/.test(editor.value.slice(range.to));
   const text = addParens ? `${entry.name}()` : entry.name;
   closeCompletions();
@@ -1388,8 +1429,8 @@ editor.addEventListener("keydown", (event) => {
     goToDefinition();
     return;
   }
-  if (event.key === "Escape" && !signatureHelp.hidden) {
-    event.preventDefault();
+  if (event.key === "Escape" && !completion) {
+    if (!signatureHelp.hidden) event.preventDefault();
     closeCompletions();
     return;
   }

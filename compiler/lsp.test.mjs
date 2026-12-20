@@ -81,3 +81,20 @@ test("the bundled compiler formats nested Mufi files and skips other files", asy
   assert.equal(project.files["outside.mufi"], "var z = 4;\n");
   assert.equal(project.files["src/notes.txt"], "var note=3;");
 });
+
+test("Studio requests completions and parameter hints from unsaved project files", async () => {
+  const active = "src/main.mufi";
+  const files = {
+    [active]: 'import "helpers.mufi" as helper;\nprint helper.combine(1, 2);',
+    "src/helpers.mufi": "pub fun combine(left, right) { return left + right; }\nfun hidden() {}",
+  };
+  const completion = await runLanguageServer(module, {
+    files, active, feature: "completion", position: { line: 1, character: 13 },
+  });
+  assert.deepEqual(completion.completion.map(({ label }) => label), ["combine"]);
+  const signature = await runLanguageServer(module, {
+    files, active, feature: "signatureHelp", position: { line: 1, character: 24 },
+  });
+  assert.equal(signature.signatureHelp.signatures[0].label, "combine(left, right)");
+  assert.equal(signature.signatureHelp.activeParameter, 1);
+});

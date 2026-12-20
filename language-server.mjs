@@ -46,8 +46,17 @@ export function createLanguageServer(createWorker, getWasm) {
     });
   }
 
-  function analyze(files, active, position) {
-    return request({ lsp: { files: Object.fromEntries(files), active, position } });
+  function analyze(files, active, position, feature) {
+    return request({ lsp: { files: Object.fromEntries(files), active, position, feature } });
+  }
+
+  async function projectRequest(files, path, position, feature) {
+    const sources = [...files].filter(([name]) => name.toLowerCase().endsWith(".mufi"));
+    try {
+      return (await analyze(sources, path, position, feature))[feature];
+    } catch {
+      return undefined;
+    }
   }
 
   return {
@@ -61,13 +70,8 @@ export function createLanguageServer(createWorker, getWasm) {
         return { error: error.message };
       }
     },
-    async definition(files, path, position) {
-      try {
-        const sources = [...files].filter(([name]) => name.toLowerCase().endsWith(".mufi"));
-        return (await analyze(sources, path, position)).definition;
-      } catch {
-        return null;
-      }
-    },
+    definition: (files, path, position) => projectRequest(files, path, position, "definition"),
+    completion: (files, path, position) => projectRequest(files, path, position, "completion"),
+    signatureHelp: (files, path, position) => projectRequest(files, path, position, "signatureHelp"),
   };
 }
