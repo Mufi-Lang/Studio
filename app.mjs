@@ -1,14 +1,29 @@
-import { canOpenDirectory, directoryChanges, openDirectory, validateDirectoryPath } from "./directory-workspace.mjs";
-import { cleanDiagnosticText, diagnosticPath, diagnosticRange, liveDiagnosticReport, parseDiagnostics } from "./diagnostics.mjs";
-import { activeCall, createProjectIndex } from "./project-symbols.mjs";
 import {
-  completionRange,
-  keywords,
-  matchCompletions,
-} from "./completions.mjs";
+  canOpenDirectory,
+  directoryChanges,
+  openDirectory,
+  validateDirectoryPath,
+} from "./directory-workspace.mjs";
+import {
+  cleanDiagnosticText,
+  diagnosticPath,
+  diagnosticRange,
+  liveDiagnosticReport,
+  parseDiagnostics,
+} from "./diagnostics.mjs";
+import { activeCall, createProjectIndex } from "./project-symbols.mjs";
+import { completionRange, keywords, matchCompletions } from "./completions.mjs";
 import { createWorker } from "./create-worker.mjs";
-import { createLanguageServer, offsetForPosition, positionForOffset } from "./language-server.mjs";
-import { normalizePreferences, preferenceDefaults, studioThemes } from "./preferences.mjs";
+import {
+  createLanguageServer,
+  offsetForPosition,
+  positionForOffset,
+} from "./language-server.mjs";
+import {
+  normalizePreferences,
+  preferenceDefaults,
+  studioThemes,
+} from "./preferences.mjs";
 import { isGeneratedTrace, normalizePath, traceFile } from "./runtime.mjs";
 
 const $ = (selector) => document.querySelector(selector);
@@ -58,7 +73,9 @@ for (const theme of studioThemes) {
     label.append(detail);
     previews.classList.add("theme-previews-split");
   }
-  for (const palette of isSystem ? studioThemes.filter(({ id }) => id === "light" || id === "dark") : [theme]) {
+  for (const palette of isSystem
+    ? studioThemes.filter(({ id }) => id === "light" || id === "dark")
+    : [theme]) {
     const preview = document.createElement("span");
     preview.className = "theme-preview";
     preview.dataset.theme = palette.id;
@@ -69,7 +86,9 @@ for (const theme of studioThemes) {
   themeCards.set(theme.label.toLowerCase(), card);
   themeGrid.append(card);
 }
-const preferenceFields = [...settingsDialog.querySelectorAll("[data-preference]")];
+const preferenceFields = [
+  ...settingsDialog.querySelectorAll("[data-preference]"),
+];
 themeSearch.addEventListener("input", () => {
   const query = themeSearch.value.trim().toLowerCase();
   let found = false;
@@ -82,7 +101,9 @@ themeSearch.addEventListener("input", () => {
 });
 let preferences = preferenceDefaults;
 try {
-  preferences = normalizePreferences(JSON.parse(localStorage.getItem(preferenceKey)));
+  preferences = normalizePreferences(
+    JSON.parse(localStorage.getItem(preferenceKey)),
+  );
 } catch {
   // Defaults still work when persistence is unavailable.
 }
@@ -227,7 +248,10 @@ function save() {
   try {
     localStorage.setItem(
       storageKey,
-      JSON.stringify({ projectId, projects: [...projects].filter(([id]) => !directoryProjects.has(id)) }),
+      JSON.stringify({
+        projectId,
+        projects: [...projects].filter(([id]) => !directoryProjects.has(id)),
+      }),
     );
   } catch {
     $("#result").textContent =
@@ -300,7 +324,12 @@ function addProject(name, imported, config = {}, directory = null) {
     active: config.active || config.entry || manifestEntry(paths),
     stdin: typeof config.stdin === "string" ? config.stdin : "",
   });
-  if (directory) directoryProjects.set(id, { directory, saved: new Map(paths), saving: false });
+  if (directory)
+    directoryProjects.set(id, {
+      directory,
+      saved: new Map(paths),
+      saving: false,
+    });
   chooseProject(id);
 }
 
@@ -312,7 +341,11 @@ function isDirectoryDirty(project, id) {
 function updateDirectoryActions() {
   const project = directoryProjects.get(projectId);
   saveDirectoryButton.hidden = !project;
-  saveDirectoryButton.disabled = !project || Boolean(worker) || project.saving || !isDirectoryDirty(project, projectId);
+  saveDirectoryButton.disabled =
+    !project ||
+    Boolean(worker) ||
+    project.saving ||
+    !isDirectoryDirty(project, projectId);
 }
 
 let openingDirectory = false;
@@ -323,9 +356,12 @@ openDirectoryButton.onclick = async () => {
     const directory = await openDirectory();
     if (!directory || worker) return;
     for (const [id, project] of directoryProjects) {
-      if (!await directory.isSame(project.directory)) continue;
+      if (!(await directory.isSame(project.directory))) continue;
       if (project.saving || worker) return;
-      if (isDirectoryDirty(project, id) && !confirm("Reload this folder and discard its unsaved changes?")) {
+      if (
+        isDirectoryDirty(project, id) &&
+        !confirm("Reload this folder and discard its unsaved changes?")
+      ) {
         chooseProject(id);
         return;
       }
@@ -335,7 +371,13 @@ openDirectoryButton.onclick = async () => {
       chooseProject(id);
       return;
     }
-    if (!worker) addProject(directory.name.trim().slice(0, 80) || "Folder", directory.files, {}, directory);
+    if (!worker)
+      addProject(
+        directory.name.trim().slice(0, 80) || "Folder",
+        directory.files,
+        {},
+        directory,
+      );
   } catch (error) {
     if (error.name !== "AbortError") fail(String(error.message ?? error));
   } finally {
@@ -368,7 +410,11 @@ saveDirectoryButton.onclick = async () => {
 };
 
 window.addEventListener("beforeunload", (event) => {
-  if ([...directoryProjects].some(([id, project]) => project.saving || isDirectoryDirty(project, id))) {
+  if (
+    [...directoryProjects].some(
+      ([id, project]) => project.saving || isDirectoryDirty(project, id),
+    )
+  ) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -426,14 +472,23 @@ function command(action) {
     const args = splitArguments(argumentField.value);
     const { index, literal } = firstOperand(args);
     const operand = args[index];
-    const nonRunOptions = ["-h", "--help", "-v", "--version",
-      "--analyze-bytecode", "--trace-sequences"];
+    const nonRunOptions = [
+      "-h",
+      "--help",
+      "-v",
+      "--version",
+      "--analyze-bytecode",
+      "--trace-sequences",
+    ];
     const hasOption = (option) => {
       const end = args.indexOf("--");
       return (end < 0 ? args : args.slice(0, end)).includes(option);
     };
-    if (operand && (literal || !["fmt", "repl", "pm", "lsp"].includes(operand)) &&
-        !nonRunOptions.some(hasOption)) {
+    if (
+      operand &&
+      (literal || !["fmt", "repl", "pm", "lsp"].includes(operand)) &&
+      !nonRunOptions.some(hasOption)
+    ) {
       // Keep injected options ahead of any explicit end-of-options marker.
       if (!hasOption("--output-file")) args.unshift("--output-file", "log.txt");
       if (!hasOption("--diagnostics=json")) args.unshift("--diagnostics=json");
@@ -441,8 +496,12 @@ function command(action) {
     return args;
   }
   if (action === "format-project") return ["fmt", "."];
-  const args = action === "run" ? [entry, "--diagnostics=json"]
-    : action === "repl" ? ["repl"] : [fileActions[action], active];
+  const args =
+    action === "run"
+      ? [entry, "--diagnostics=json"]
+      : action === "repl"
+        ? ["repl"]
+        : [fileActions[action], active];
   if (action === "run" || action === "repl")
     args.push("--output-file", "log.txt");
   return args;
@@ -453,7 +512,8 @@ function hasProjectSources() {
 }
 
 function updateEntry() {
-  formatProjectButton.disabled = !wasm || Boolean(worker) || !hasProjectSources();
+  formatProjectButton.disabled =
+    !wasm || Boolean(worker) || !hasProjectSources();
   const scripts = [...files.keys()].filter((name) =>
     name.toLowerCase().endsWith(".mufi"),
   );
@@ -486,9 +546,10 @@ function updateHighlight() {
       const token = match[0];
       fragment.append(source.slice(offset, match.index));
       const span = document.createElement("span");
-      if (zon) span.className = `token-${Object.keys(match.groups).find(
-        (name) => match.groups[name] !== undefined,
-      )}`;
+      if (zon)
+        span.className = `token-${Object.keys(match.groups).find(
+          (name) => match.groups[name] !== undefined,
+        )}`;
       else if (token.startsWith("//")) span.className = "token-comment";
       else if (token.startsWith('"')) span.className = "token-string";
       else if (/^\d/.test(token)) span.className = "token-number";
@@ -518,7 +579,9 @@ function updatePosition() {
 
 function updateGutter() {
   const lines = active ? editor.value.split("\n").length : 0;
-  const errorLines = new Set(liveDiagnostics?.diagnostics.map(({ primarySpan }) => primarySpan.line));
+  const errorLines = new Set(
+    liveDiagnostics?.diagnostics.map(({ primarySpan }) => primarySpan.line),
+  );
   const gutter = $("#line-numbers");
   const key = [lines, ...errorLines].join(",");
   if (gutter.dataset.lines !== key) {
@@ -700,8 +763,12 @@ function refreshRepl() {
   log.scrollTop = log.scrollHeight;
   const error = $("#repl-error");
   if (outputs.repl && outputs.report) {
-    error.hidden = !outputs.report.error && !outputs.report.diagnostics.length && !outputs.report.truncated;
-    if (!error.hidden) showStructuredDiagnostics(error, outputs.report, outputs.sourceFiles);
+    error.hidden =
+      !outputs.report.error &&
+      !outputs.report.diagnostics.length &&
+      !outputs.report.truncated;
+    if (!error.hidden)
+      showStructuredDiagnostics(error, outputs.report, outputs.sourceFiles);
   } else {
     error.textContent = outputs.repl ? outputs.stderr : "";
     error.hidden = !error.textContent;
@@ -730,7 +797,11 @@ function diagnosticExcerpt(source, [start, end], replacement) {
     highlight.className = "diagnostic-insertion";
     highlight.textContent = replacement;
   }
-  line.append(text.slice(lineStart, start), highlight, text.slice(Math.min(end, lineEnd), lineEnd));
+  line.append(
+    text.slice(lineStart, start),
+    highlight,
+    text.slice(Math.min(end, lineEnd), lineEnd),
+  );
   excerpt.append(lineNumber, line);
   return excerpt;
 }
@@ -746,7 +817,8 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
   const reveal = (path, source, range) => {
     if (worker) return;
     if (files.get(path) !== source) {
-      $("#result").textContent = "Source changed. Run the script again to refresh diagnostics.";
+      $("#result").textContent =
+        "Source changed. Run the script again to refresh diagnostics.";
       return;
     }
     revealEditorRange(path, ...range);
@@ -755,10 +827,14 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
   for (const diagnostic of report.diagnostics) {
     const span = diagnostic.primarySpan;
     const path = diagnosticPath(span);
-    const replSpan = diagnostic.phase === "compile" && /^<repl:\d+>$/.test(span?.path ?? "");
-    const source = path ? sourceFiles.get(path) : replSpan ? outputs.replInput : undefined;
-    const range = source !== undefined
-      ? diagnosticRange(source, span) : null;
+    const replSpan =
+      diagnostic.phase === "compile" && /^<repl:\d+>$/.test(span?.path ?? "");
+    const source = path
+      ? sourceFiles.get(path)
+      : replSpan
+        ? outputs.replInput
+        : undefined;
+    const range = source !== undefined ? diagnosticRange(source, span) : null;
     const row = document.createElement(range && path ? "button" : "div");
     row.className = "diagnostic-row";
     if (range && path) {
@@ -768,7 +844,9 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
     if (span?.path) {
       const location = document.createElement("span");
       location.className = "diagnostic-location";
-      location.textContent = [span.path, span.line, span.column].filter(Boolean).join(":");
+      location.textContent = [span.path, span.line, span.column]
+        .filter(Boolean)
+        .join(":");
       row.append(location);
     }
     const message = document.createElement("span");
@@ -780,9 +858,15 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
       const help = document.createElement("span");
       help.className = "diagnostic-suggestion";
       help.textContent = suggestion.message;
-      const edit = suggestion.edit && source !== undefined && typeof suggestion.fix === "string"
-        ? diagnosticRange(source, { startByte: suggestion.edit.start, endByte: suggestion.edit.end })
-        : null;
+      const edit =
+        suggestion.edit &&
+        source !== undefined &&
+        typeof suggestion.fix === "string"
+          ? diagnosticRange(source, {
+              startByte: suggestion.edit.start,
+              endByte: suggestion.edit.end,
+            })
+          : null;
       for (const text of [edit ? null : suggestion.fix, suggestion.example]) {
         if (typeof text !== "string" || !text) continue;
         const code = document.createElement("code");
@@ -797,7 +881,8 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
       if (typeof site?.path !== "string") continue;
       const importPath = diagnosticPath(site);
       const importSource = importPath ? sourceFiles.get(importPath) : undefined;
-      const importRange = importSource === undefined ? null : diagnosticRange(importSource, site);
+      const importRange =
+        importSource === undefined ? null : diagnosticRange(importSource, site);
       const note = document.createElement(importRange ? "button" : "div");
       note.className = "diagnostic-row diagnostic-suggestion";
       note.textContent = `Imported here · ${site.path}${site.line ? `:${site.line}` : ""}`;
@@ -808,34 +893,49 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
       panel.append(note);
     }
   }
-  if (!report.diagnostics.length) appendMessage(report.error || "No diagnostics.");
+  if (!report.diagnostics.length)
+    appendMessage(report.error || "No diagnostics.");
   if (report.truncated) appendMessage("Some diagnostics were omitted.");
 }
 
 function scheduleLiveDiagnostics() {
   if (!wasm) return;
-  const capture = preferences.liveDiagnostics && active?.toLowerCase().endsWith(".mufi")
-    ? { project: projectId, path: active, source: files.get(active) } : null;
-  if (capture?.project === liveKey?.project && capture?.path === liveKey?.path &&
-      capture?.source === liveKey?.source) return;
+  const capture =
+    preferences.liveDiagnostics && active?.toLowerCase().endsWith(".mufi")
+      ? { project: projectId, path: active, source: files.get(active) }
+      : null;
+  if (
+    capture?.project === liveKey?.project &&
+    capture?.path === liveKey?.path &&
+    capture?.source === liveKey?.source
+  )
+    return;
   liveKey = capture;
   liveDiagnostics = undefined;
   renderLiveDiagnostics();
   clearTimeout(liveTimer);
-  if (capture && !livePending) liveTimer = setTimeout(refreshLiveDiagnostics, 350);
+  if (capture && !livePending)
+    liveTimer = setTimeout(refreshLiveDiagnostics, 350);
 }
 
 async function refreshLiveDiagnostics() {
   const captured = liveKey;
   if (!captured || livePending) return;
   livePending = true;
-  const outcome = await languageServer.diagnostics(captured.path, captured.source);
+  const outcome = await languageServer.diagnostics(
+    captured.path,
+    captured.source,
+  );
   livePending = false;
   if (captured !== liveKey) {
     if (liveKey) liveTimer = setTimeout(refreshLiveDiagnostics, 350);
     return;
   }
-  liveDiagnostics = liveDiagnosticReport(outcome, captured.path, captured.source);
+  liveDiagnostics = liveDiagnosticReport(
+    outcome,
+    captured.path,
+    captured.source,
+  );
   renderLiveDiagnostics();
 }
 
@@ -849,7 +949,8 @@ function renderLiveDiagnostics() {
 }
 
 function liveRange(diagnostic) {
-  if (!liveKey || liveKey.project !== projectId || liveKey.path !== active) return null;
+  if (!liveKey || liveKey.project !== projectId || liveKey.path !== active)
+    return null;
   const offsets = diagnosticRange(liveKey.source, diagnostic.primarySpan);
   return offsets ? editorTextRange(...offsets) : null;
 }
@@ -862,10 +963,18 @@ function positionLiveDiagnostics() {
     const range = liveRange(diagnostic);
     if (!range) continue;
     for (const rect of range.getClientRects()) {
-      if (rect.bottom < bounds.top || rect.top >= bounds.bottom ||
-          rect.right < bounds.left || rect.left >= bounds.right) continue;
+      if (
+        rect.bottom < bounds.top ||
+        rect.top >= bounds.bottom ||
+        rect.right < bounds.left ||
+        rect.left >= bounds.right
+      )
+        continue;
       const left = Math.max(bounds.left, rect.left);
-      const width = Math.min(bounds.right - left, Math.max(14, rect.right - left));
+      const width = Math.min(
+        bounds.right - left,
+        Math.max(14, rect.right - left),
+      );
       liveHoverTargets.push({
         diagnostic,
         left: Math.max(bounds.left, left - 5),
@@ -887,13 +996,22 @@ function positionLiveDiagnostics() {
 
 editor.addEventListener("pointermove", ({ clientX, clientY, pointerType }) => {
   if (pointerType === "touch") return;
-  const target = liveHoverTargets.find(({ left, right, top, bottom }) =>
-    clientX >= left && clientX <= right && clientY >= top && clientY <= bottom);
-  if (target && shownLiveDiagnostic !== target.diagnostic) openLiveDiagnostic(target.diagnostic, true);
+  const target = liveHoverTargets.find(
+    ({ left, right, top, bottom }) =>
+      clientX >= left &&
+      clientX <= right &&
+      clientY >= top &&
+      clientY <= bottom,
+  );
+  if (target && shownLiveDiagnostic !== target.diagnostic)
+    openLiveDiagnostic(target.diagnostic, true);
   else if (!target && liveDiagnosticHovered) closeLiveDiagnostic();
 });
 editor.addEventListener("pointerleave", ({ relatedTarget }) => {
-  if (liveDiagnosticHovered && !(relatedTarget instanceof Node && livePanel.contains(relatedTarget)))
+  if (
+    liveDiagnosticHovered &&
+    !(relatedTarget instanceof Node && livePanel.contains(relatedTarget))
+  )
     closeLiveDiagnostic();
 });
 
@@ -908,7 +1026,11 @@ function openLiveDiagnostic(diagnostic, hovered = false) {
   const { path, source } = liveKey;
   shownLiveDiagnostic = diagnostic;
   liveDiagnosticHovered = hovered;
-  showStructuredDiagnostics(livePanel, { diagnostics: [diagnostic] }, new Map([[path, source]]));
+  showStructuredDiagnostics(
+    livePanel,
+    { diagnostics: [diagnostic] },
+    new Map([[path, source]]),
+  );
   livePanel.hidden = false;
   positionLivePanel();
 }
@@ -920,10 +1042,16 @@ function positionLivePanel() {
     closeLiveDiagnostic();
     return;
   }
-  livePanel.style.left = `${Math.max(0, Math.min(rect.left - bounds.left,
-    bounds.width - livePanel.offsetWidth))}px`;
-  livePanel.style.top = `${Math.max(0, rect.bottom + livePanel.offsetHeight <= bounds.bottom
-    ? rect.bottom - bounds.top : rect.top - bounds.top - livePanel.offsetHeight)}px`;
+  livePanel.style.left = `${Math.max(
+    0,
+    Math.min(rect.left - bounds.left, bounds.width - livePanel.offsetWidth),
+  )}px`;
+  livePanel.style.top = `${Math.max(
+    0,
+    rect.bottom + livePanel.offsetHeight <= bounds.bottom
+      ? rect.bottom - bounds.top
+      : rect.top - bounds.top - livePanel.offsetHeight,
+  )}px`;
 }
 
 function selectTab(tab) {
@@ -935,7 +1063,8 @@ function selectTab(tab) {
   const structured = tab === "stderr" && outputs.report;
   panel.hidden = !structured;
   $("#console").hidden = tab === "repl" || Boolean(structured);
-  if (structured) showStructuredDiagnostics(panel, outputs.report, outputs.sourceFiles);
+  if (structured)
+    showStructuredDiagnostics(panel, outputs.report, outputs.sourceFiles);
   if (tab === "repl") refreshRepl();
   const text =
     tab === "stderr"
@@ -1067,7 +1196,11 @@ function run(action = "run") {
   updateDirectoryActions();
   updateUndo();
   viewFiles();
-  $("#result").textContent = formatProject ? "Formatting project…" : repl ? "Evaluating…" : "Running…";
+  $("#result").textContent = formatProject
+    ? "Formatting project…"
+    : repl
+      ? "Evaluating…"
+      : "Running…";
   if (repl) $("#repl-status").textContent = "Evaluating…";
   timeout = setTimeout(() => stop("Stopped after 12 seconds"), 12000);
   worker.onerror = (event) => {
@@ -1088,23 +1221,32 @@ function run(action = "run") {
       args.some(
         (arg, i) => arg === "--output-file" && args[i + 1] === "log.txt",
       );
-    const report = (repl || args.includes("--diagnostics=json")) && !data.error
-      ? parseDiagnostics(data.stderr || "") : null;
+    const report =
+      (repl || args.includes("--diagnostics=json")) && !data.error
+        ? parseDiagnostics(data.stderr || "")
+        : null;
     const preserveOutput = formatProject && data.code === 0;
-    if (!preserveOutput) outputs = {
-      stdout: data.stdout || "",
-      stderr: report ? data.stderr : cleanDiagnosticText([data.stderr, data.error].filter(Boolean).join("\n")),
-      report,
-      repl,
-      replInput: repl ? source : undefined,
-      sourceFiles: report ? sourceFiles : null,
-    };
+    if (!preserveOutput)
+      outputs = {
+        stdout: data.stdout || "",
+        stderr: report
+          ? data.stderr
+          : cleanDiagnosticText(
+              [data.stderr, data.error].filter(Boolean).join("\n"),
+            ),
+        report,
+        repl,
+        replInput: repl ? source : undefined,
+        sourceFiles: report ? sourceFiles : null,
+      };
     if (data.files && directoryProjects.has(projectId)) {
-      if (writesLog && Object.hasOwn(data.files, "log.txt")) files.set("log.txt", data.files["log.txt"]);
+      if (writesLog && Object.hasOwn(data.files, "log.txt"))
+        files.set("log.txt", data.files["log.txt"]);
       if (!repl && !literal && args[operandIndex] === "fmt") {
         // A directory format can update some files before reporting an error.
         for (const path of files.keys()) {
-          if (Object.hasOwn(data.files, path)) files.set(path, data.files[path]);
+          if (Object.hasOwn(data.files, path))
+            files.set(path, data.files[path]);
         }
       }
     } else if (data.files) {
@@ -1115,8 +1257,10 @@ function run(action = "run") {
       let formatted = 0;
       for (const [path, text] of sourceFiles)
         if (path.endsWith(".mufi") && files.get(path) !== text) formatted++;
-      $("#result").textContent = formatted === 0 ? "Project already formatted"
-        : `Formatted ${formatted} ${formatted === 1 ? "file" : "files"}`;
+      $("#result").textContent =
+        formatted === 0
+          ? "Project already formatted"
+          : `Formatted ${formatted} ${formatted === 1 ? "file" : "files"}`;
       return;
     }
     if (formatProject) setDock(true);
@@ -1157,14 +1301,20 @@ function closeCompletions() {
 }
 
 function editorTextRange(start, end = start) {
-  const walker = document.createTreeWalker($("#highlight"), NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(
+    $("#highlight"),
+    NodeFilter.SHOW_TEXT,
+  );
   const range = document.createRange();
   let offset = 0;
   let started = false;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const limit = offset + node.length;
     // At a boundary after a newline, use the next line's text node.
-    if (!started && (start < limit || (start === limit && !node.data.endsWith("\n")))) {
+    if (
+      !started &&
+      (start < limit || (start === limit && !node.data.endsWith("\n")))
+    ) {
       range.setStart(node, start - offset);
       started = true;
     }
@@ -1182,16 +1332,22 @@ function positionCompletions(popup = completionPopup) {
   const range = editorTextRange(editor.selectionStart);
   if (!range) return closeCompletions();
   const caret = range.getBoundingClientRect();
-  if (caret.bottom < bounds.top || caret.top > bounds.bottom ||
-      caret.left < bounds.left || caret.left > bounds.right)
+  if (
+    caret.bottom < bounds.top ||
+    caret.top > bounds.bottom ||
+    caret.left < bounds.left ||
+    caret.left > bounds.right
+  )
     return closeCompletions();
 
   const width = popup.offsetWidth;
   const height = popup.offsetHeight;
-  popup.style.left = `${Math.max(0, Math.min(
-    caret.left - bounds.left, bounds.width - width,
-  ))}px`;
-  popup.style.top = `${Math.max(0,
+  popup.style.left = `${Math.max(
+    0,
+    Math.min(caret.left - bounds.left, bounds.width - width),
+  )}px`;
+  popup.style.top = `${Math.max(
+    0,
     caret.bottom + height <= bounds.bottom
       ? caret.bottom - bounds.top
       : caret.top - bounds.top - height,
@@ -1220,33 +1376,56 @@ function editorRequest() {
   const cursor = editor.selectionStart;
   const project = projectId;
   return {
-    path, source, cursor,
+    path,
+    source,
+    cursor,
     position: positionForOffset(source, cursor),
-    current: () => completionRequest === request && active === path && projectId === project &&
-      editor.value === source && editor.selectionStart === cursor && editor.selectionEnd === cursor,
+    current: () =>
+      completionRequest === request &&
+      active === path &&
+      projectId === project &&
+      editor.value === source &&
+      editor.selectionStart === cursor &&
+      editor.selectionEnd === cursor,
   };
 }
 
 async function showSignatureHelp() {
   signatureHelp.hidden = true;
-  if (!preferences.signatureHelp || !active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
-      editor.selectionStart !== editor.selectionEnd) return;
+  if (
+    !preferences.signatureHelp ||
+    !active?.toLowerCase().endsWith(".mufi") ||
+    editor.readOnly ||
+    editor.selectionStart !== editor.selectionEnd
+  )
+    return;
   const request = editorRequest();
   const call = activeCall(request.source, request.cursor);
   if (!call) return;
-  const help = await languageServer.signatureHelp(files, request.path, request.position);
+  const help = await languageServer.signatureHelp(
+    files,
+    request.path,
+    request.position,
+  );
   if (!request.current() || completion) return;
   if (help !== undefined) {
     const signature = help?.signatures[help.activeSignature ?? 0];
     if (signature)
-      renderSignature(signature.label, signature.parameters.map(({ label }) => label), help.activeParameter);
+      renderSignature(
+        signature.label,
+        signature.parameters.map(({ label }) => label),
+        help.activeParameter,
+      );
     return;
   }
   const project = projectSymbols(files, active, request.cursor, call.qualifier);
-  const entry = project.get(call.name) ||
+  const entry =
+    project.get(call.name) ||
     (!call.qualifier ? stdlibCompletions().get(call.name) : undefined);
   if (!entry?.signature) return;
-  const args = entry.signature.slice(entry.signature.indexOf("(") + 1, entry.signature.lastIndexOf(")")).split(", ");
+  const args = entry.signature
+    .slice(entry.signature.indexOf("(") + 1, entry.signature.lastIndexOf(")"))
+    .split(", ");
   renderSignature(entry.signature, args, call.argument);
 }
 
@@ -1254,11 +1433,19 @@ function renderSignature(label, args, argument) {
   signatureHelp.textContent = label;
   const parameter = args[argument];
   if (parameter) {
-    const start = label.indexOf("(") + 1 + args.slice(0, argument)
-      .reduce((length, arg) => length + arg.length + 2, 0);
+    const start =
+      label.indexOf("(") +
+      1 +
+      args
+        .slice(0, argument)
+        .reduce((length, arg) => length + arg.length + 2, 0);
     const strong = document.createElement("strong");
     strong.textContent = parameter;
-    signatureHelp.replaceChildren(label.slice(0, start), strong, label.slice(start + parameter.length));
+    signatureHelp.replaceChildren(
+      label.slice(0, start),
+      strong,
+      label.slice(start + parameter.length),
+    );
   }
   signatureHelp.hidden = false;
   positionCompletions(signatureHelp);
@@ -1272,9 +1459,19 @@ async function goToDefinition() {
     const requestedProject = projectId;
     const path = active;
     const snapshot = new Map(files);
-    const location = await languageServer.definition(snapshot, path, positionForOffset(source, cursor));
-    if (projectId !== requestedProject || active !== path || editor.value !== source ||
-        editor.selectionStart !== cursor || worker) return;
+    const location = await languageServer.definition(
+      snapshot,
+      path,
+      positionForOffset(source, cursor),
+    );
+    if (
+      projectId !== requestedProject ||
+      active !== path ||
+      editor.value !== source ||
+      editor.selectionStart !== cursor ||
+      worker
+    )
+      return;
     const target = snapshot.get(location?.path);
     if (target !== undefined && target === files.get(location.path)) {
       const start = offsetForPosition(target, location.range?.start);
@@ -1287,13 +1484,15 @@ async function goToDefinition() {
   }
   const range = completionRange(source, cursor, true);
   if (!range) return;
-  const entry = projectSymbols(files, active, range.from, range.qualifier)
-    .get(source.slice(range.from, range.to));
+  const entry = projectSymbols(files, active, range.from, range.qualifier).get(
+    source.slice(range.from, range.to),
+  );
   if (!entry) {
     $("#result").textContent = "No project definition found";
     return;
   }
-  const end = entry.kind === "module" ? entry.offset : entry.offset + entry.name.length;
+  const end =
+    entry.kind === "module" ? entry.offset : entry.offset + entry.name.length;
   revealEditorRange(entry.path, entry.offset, end);
 }
 
@@ -1310,8 +1509,11 @@ function revealEditorRange(path, start, end) {
 
 async function showCompletions(explicit = false) {
   closeCompletions();
-  if (!active?.toLowerCase().endsWith(".mufi") || editor.readOnly ||
-      editor.selectionStart !== editor.selectionEnd)
+  if (
+    !active?.toLowerCase().endsWith(".mufi") ||
+    editor.readOnly ||
+    editor.selectionStart !== editor.selectionEnd
+  )
     return closeCompletions();
 
   if (!explicit && !preferences.autocomplete) return showSignatureHelp();
@@ -1321,28 +1523,58 @@ async function showCompletions(explicit = false) {
   if (!range) return showSignatureHelp();
   if (!explicit) await new Promise((resolve) => setTimeout(resolve, 90));
   if (!request.current()) return;
-  const items = await languageServer.completion(files, request.path, request.position);
+  const items = await languageServer.completion(
+    files,
+    request.path,
+    request.position,
+  );
   if (!request.current()) return;
   let matches;
   if (items === undefined) {
     const project = projectSymbols(files, active, range.from, range.qualifier);
     const exact = project.get(range.prefix);
-    if (exact?.path === active && exact.offset === range.from) project.delete(range.prefix);
-    matches = matchCompletions(range.prefix, stdlibCompletions(), project, Boolean(range.qualifier));
+    if (exact?.path === active && exact.offset === range.from)
+      project.delete(range.prefix);
+    matches = matchCompletions(
+      range.prefix,
+      stdlibCompletions(),
+      project,
+      Boolean(range.qualifier),
+    );
   } else {
-    matches = items.slice().sort((a, b) => a.sortText.localeCompare(b.sortText)).slice(0, 8).map((item) => ({
-      name: item.textEdit.newText,
-      kind: ({ 3: "function", 6: "variable", 7: "class", 9: "module", 14: "keyword", 21: "constant" })[item.kind],
-      signature: item.kind === 3 && item.detail.startsWith(`${item.label}(`) ? item.detail : undefined,
-      description: item.documentation || (item.detail !== "keyword" ? item.detail : ""),
-      range: {
-        from: offsetForPosition(request.source, item.textEdit.range.start),
-        to: offsetForPosition(request.source, item.textEdit.range.end),
-      },
-    }));
+    matches = items
+      .slice()
+      .sort((a, b) => a.sortText.localeCompare(b.sortText))
+      .slice(0, 8)
+      .map((item) => ({
+        name: item.textEdit.newText,
+        kind: {
+          3: "function",
+          6: "variable",
+          7: "class",
+          9: "module",
+          14: "keyword",
+          21: "constant",
+        }[item.kind],
+        signature:
+          item.kind === 3 && item.detail.startsWith(`${item.label}(`)
+            ? item.detail
+            : undefined,
+        description:
+          item.documentation || (item.detail !== "keyword" ? item.detail : ""),
+        range: {
+          from: offsetForPosition(request.source, item.textEdit.range.start),
+          to: offsetForPosition(request.source, item.textEdit.range.end),
+        },
+      }));
   }
-  if (!matches.length || (!explicit && matches.length === 1 &&
-      !matches[0].signature && matches[0].name === range.prefix)) {
+  if (
+    !matches.length ||
+    (!explicit &&
+      matches.length === 1 &&
+      !matches[0].signature &&
+      matches[0].name === range.prefix)
+  ) {
     closeCompletions();
     showSignatureHelp();
     return;
@@ -1350,21 +1582,23 @@ async function showCompletions(explicit = false) {
 
   signatureHelp.hidden = true;
   completion = { range, matches, index: 0 };
-  completionList.replaceChildren(...matches.map((entry, index) => {
-    const option = document.createElement("div");
-    option.id = `completion-${index}`;
-    option.setAttribute("role", "option");
-    const label = document.createElement("span");
-    label.className = "completion-signature";
-    label.textContent = entry.signature || entry.name;
-    const kind = document.createElement("span");
-    kind.className = "completion-kind";
-    kind.textContent = entry.kind || entry.module || "keyword";
-    option.append(label, kind);
-    option.onpointerdown = (event) => event.preventDefault();
-    option.onclick = () => acceptCompletion(index);
-    return option;
-  }));
+  completionList.replaceChildren(
+    ...matches.map((entry, index) => {
+      const option = document.createElement("div");
+      option.id = `completion-${index}`;
+      option.setAttribute("role", "option");
+      const label = document.createElement("span");
+      label.className = "completion-signature";
+      label.textContent = entry.signature || entry.name;
+      const kind = document.createElement("span");
+      kind.className = "completion-kind";
+      kind.textContent = entry.kind || entry.module || "keyword";
+      option.append(label, kind);
+      option.onpointerdown = (event) => event.preventDefault();
+      option.onclick = () => acceptCompletion(index);
+      return option;
+    }),
+  );
   completionPopup.hidden = false;
   selectCompletion(0);
 }
@@ -1374,7 +1608,8 @@ function acceptCompletion(index) {
   const { matches } = completion;
   const entry = matches[index];
   const range = entry.range || completion.range;
-  const addParens = entry.signature && !/^\s*\(/.test(editor.value.slice(range.to));
+  const addParens =
+    entry.signature && !/^\s*\(/.test(editor.value.slice(range.to));
   const text = addParens ? `${entry.name}()` : entry.name;
   closeCompletions();
   insertingCompletion = true;
@@ -1403,7 +1638,8 @@ editor.addEventListener("input", (event) => {
   else showCompletions();
 });
 editor.addEventListener("compositionend", () => showCompletions());
-for (const event of ["click", "blur"]) editor.addEventListener(event, closeCompletions);
+for (const event of ["click", "blur"])
+  editor.addEventListener(event, closeCompletions);
 for (const event of ["click", "keyup", "select", "scroll"])
   editor.addEventListener(event, updatePosition);
 editor.addEventListener("scroll", () => {
@@ -1415,16 +1651,24 @@ window.addEventListener("resize", () => {
   positionLiveDiagnostics();
 });
 document.addEventListener("pointerdown", (event) => {
-  if (!livePanel.contains(event.target) && !liveMarks.contains(event.target) &&
-      event.target !== liveErrorCount) closeLiveDiagnostic();
+  if (
+    !livePanel.contains(event.target) &&
+    !liveMarks.contains(event.target) &&
+    event.target !== liveErrorCount
+  )
+    closeLiveDiagnostic();
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeLiveDiagnostic();
 });
 editor.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
-  if ((event.ctrlKey || event.metaKey) && event.altKey &&
-      event.code === "KeyG" && !document.documentElement.hasAttribute("data-native-menus")) {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.altKey &&
+    event.code === "KeyG" &&
+    !document.documentElement.hasAttribute("data-native-menus")
+  ) {
     event.preventDefault();
     goToDefinition();
     return;
@@ -1439,11 +1683,17 @@ editor.addEventListener("keydown", (event) => {
     showCompletions(true);
     return;
   }
-  if (completion && !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)) {
+  if (
+    completion &&
+    !(event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
+  ) {
     const { index, matches } = completion;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      selectCompletion((index + matches.length + (event.key === "ArrowDown" ? 1 : -1)) % matches.length);
+      selectCompletion(
+        (index + matches.length + (event.key === "ArrowDown" ? 1 : -1)) %
+          matches.length,
+      );
       return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
@@ -1462,7 +1712,9 @@ editor.addEventListener("keydown", (event) => {
   if (event.key === "Tab" && !event.shiftKey && !editor.readOnly) {
     event.preventDefault();
     editor.setRangeText(
-      preferences.indentStyle === "tabs" ? "\t" : " ".repeat(preferences.indentWidth),
+      preferences.indentStyle === "tabs"
+        ? "\t"
+        : " ".repeat(preferences.indentWidth),
       editor.selectionStart,
       editor.selectionEnd,
       "end",
@@ -1471,12 +1723,19 @@ editor.addEventListener("keydown", (event) => {
   }
 });
 function applyTheme() {
-  const theme = preferences.theme === "system" ? (systemTheme.matches ? "dark" : "light") : preferences.theme;
+  const theme =
+    preferences.theme === "system"
+      ? systemTheme.matches
+        ? "dark"
+        : "light"
+      : preferences.theme;
   const scheme = studioThemes.find(({ id }) => id === theme).scheme;
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.themeBase = scheme;
-  $("#studio-brand-logo").src = scheme === "light"
-    ? "./assets/branding/logo-light.svg" : "./assets/branding/logo-dark.svg";
+  $("#studio-brand-logo").src =
+    scheme === "light"
+      ? "./assets/branding/logo-light.svg"
+      : "./assets/branding/logo-dark.svg";
 }
 
 function applyPreferences() {
@@ -1510,8 +1769,12 @@ for (const field of preferenceFields) {
   field.addEventListener("change", () => {
     if (field.type === "radio" && !field.checked) return;
     const key = field.dataset.preference;
-    const value = field.type === "checkbox" ? field.checked
-      : typeof preferenceDefaults[key] === "number" ? Number(field.value) : field.value;
+    const value =
+      field.type === "checkbox"
+        ? field.checked
+        : typeof preferenceDefaults[key] === "number"
+          ? Number(field.value)
+          : field.value;
     savePreferences({ ...preferences, [key]: value });
   });
 }
@@ -1526,9 +1789,16 @@ function openSettings() {
   themeSearch.value = "";
   themeSearch.dispatchEvent(new Event("input"));
   settingsDialog.showModal();
-  const card = themeGrid.querySelector("input:checked")?.closest(".theme-option");
-  if (card && card.getBoundingClientRect().bottom > themeGrid.getBoundingClientRect().bottom)
-    themeGrid.scrollTop = card.getBoundingClientRect().top - themeGrid.getBoundingClientRect().top;
+  const card = themeGrid
+    .querySelector("input:checked")
+    ?.closest(".theme-option");
+  if (
+    card &&
+    card.getBoundingClientRect().bottom >
+      themeGrid.getBoundingClientRect().bottom
+  )
+    themeGrid.scrollTop =
+      card.getBoundingClientRect().top - themeGrid.getBoundingClientRect().top;
 }
 
 $("#settings").onclick = openSettings;
@@ -1677,8 +1947,14 @@ $("#save-output").onclick = () => {
       : isOutput
         ? currentOutput()
         : outputs.stderr,
-    isOutput ? "log.txt" : outputs.report ? "diagnostics.json" : "diagnostics.txt",
-    !isOutput && outputs.report ? "application/json" : "text/plain;charset=utf-8",
+    isOutput
+      ? "log.txt"
+      : outputs.report
+        ? "diagnostics.json"
+        : "diagnostics.txt",
+    !isOutput && outputs.report
+      ? "application/json"
+      : "text/plain;charset=utf-8",
   );
 };
 formatProjectButton.onclick = () => run("format-project");
@@ -1734,8 +2010,15 @@ $("#file-form").onsubmit = (event) => {
       throw new Error("The Output panel manages log.txt.");
     if (directoryProjects.has(projectId)) validateDirectoryPath(path);
     if (files.has(path)) throw new Error("That file already exists.");
-    if ([...files.keys()].some((existing) => existing.startsWith(path + "/") || path.startsWith(existing + "/")))
-      throw new Error("That file conflicts with a folder or file in this project.");
+    if (
+      [...files.keys()].some(
+        (existing) =>
+          existing.startsWith(path + "/") || path.startsWith(existing + "/"),
+      )
+    )
+      throw new Error(
+        "That file conflicts with a folder or file in this project.",
+      );
     files.set(path, "");
     selectFile(path);
     dialog.close();
@@ -1882,7 +2165,10 @@ function compilerTask(args, inputFiles = {}) {
       task.terminate();
       const text = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
       if (data.code === 0) resolve({ text, files: data.files });
-      else reject(new Error(data.error || text || "The compiler returned no output."));
+      else
+        reject(
+          new Error(data.error || text || "The compiler returned no output."),
+        );
     };
     task.onerror = (event) => {
       clearTimeout(timer);
@@ -1898,9 +2184,36 @@ function openDocs() {
 }
 
 const docsTags = new Set([
-  "A", "ARTICLE", "B", "BR", "CODE", "DD", "DIV", "DL", "DT", "EM",
-  "H1", "H2", "H3", "H4", "HR", "I", "LI", "OL", "P", "PRE", "SECTION",
-  "SPAN", "STRONG", "TABLE", "TBODY", "TD", "TH", "THEAD", "TR", "UL",
+  "A",
+  "ARTICLE",
+  "B",
+  "BR",
+  "CODE",
+  "DD",
+  "DIV",
+  "DL",
+  "DT",
+  "EM",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "HR",
+  "I",
+  "LI",
+  "OL",
+  "P",
+  "PRE",
+  "SECTION",
+  "SPAN",
+  "STRONG",
+  "TABLE",
+  "TBODY",
+  "TD",
+  "TH",
+  "THEAD",
+  "TR",
+  "UL",
 ]);
 
 function showDocsPage(path) {
@@ -1909,12 +2222,14 @@ function showDocsPage(path) {
   template.innerHTML = pages.get(path);
   const main = template.content.querySelector("main");
   if (!main) {
-    docsContent.textContent = "The generated page has no documentation content.";
+    docsContent.textContent =
+      "The generated page has no documentation content.";
     return;
   }
   // Project comments can contain HTML. Copy only passive documentation markup.
   function copyNode(node) {
-    if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.data);
+    if (node.nodeType === Node.TEXT_NODE)
+      return document.createTextNode(node.data);
     if (!docsTags.has(node.tagName)) return document.createDocumentFragment();
     const copy = document.createElement(node.tagName.toLowerCase());
     if (node.id) copy.id = `doc-${node.id}`;
@@ -1945,8 +2260,13 @@ function viewProjectDocs() {
   const pages = projectDocs.get(projectId);
   if (!pages) return;
   docsPage.replaceChildren(
-    ...Array.from(pages.keys(), (path) =>
-      new Option(path === "docs/index.html" ? "Overview" : path.slice(5, -5), path),
+    ...Array.from(
+      pages.keys(),
+      (path) =>
+        new Option(
+          path === "docs/index.html" ? "Overview" : path.slice(5, -5),
+          path,
+        ),
     ),
   );
   docsPage.value = "docs/index.html";
@@ -1964,13 +2284,15 @@ async function buildDocs() {
   docsContent.textContent = "Building project documentation…";
   openDocs();
   const sources = Object.fromEntries(
-    [...files].filter(([path]) => path === "mufi.zon" || path.startsWith("src/")),
+    [...files].filter(
+      ([path]) => path === "mufi.zon" || path.startsWith("src/"),
+    ),
   );
   try {
     const result = await compilerTask(["pm", "docs"], sources);
     const pages = new Map(
-      Object.entries(result.files || {}).filter(([path]) =>
-        path.startsWith("docs/") && path.endsWith(".html"),
+      Object.entries(result.files || {}).filter(
+        ([path]) => path.startsWith("docs/") && path.endsWith(".html"),
       ),
     );
     if (!pages.has("docs/index.html"))
@@ -2001,14 +2323,21 @@ try {
   scheduleLiveDiagnostics();
   buildDocsButton.disabled = false;
   void compilerTask(["--version"]).then(
-    ({ text }) => { $("#compiler-version").textContent = text || "Version unavailable"; },
-    () => { $("#compiler-version").textContent = "Version unavailable"; },
+    ({ text }) => {
+      $("#compiler-version").textContent = text || "Version unavailable";
+    },
+    () => {
+      $("#compiler-version").textContent = "Version unavailable";
+    },
   );
   void languageServer.stdlib().then(
     (entries) => {
       const globals = new Set(["core", "io", "types", "math", "utils"]);
-      coreCompletions = new Map(entries.filter(({ module }) => globals.has(module))
-        .map((entry) => [entry.name, entry]));
+      coreCompletions = new Map(
+        entries
+          .filter(({ module }) => globals.has(module))
+          .map((entry) => [entry.name, entry]),
+      );
       if (completion) showCompletions();
     },
     () => {},
@@ -2024,3 +2353,11 @@ try {
   outputs.stderr = error.message;
   selectTab("stderr");
 }
+
+void fetch("./src-tauri/tauri.conf.json")
+  .then((response) => {
+    if (!response.ok) throw new Error(response.statusText);
+    return response.json();
+  })
+  .then(({ version }) => { $("#studio-version").textContent = `Mufi Studio ${version}`; })
+  .catch(() => { $("#studio-version").textContent = "Studio version unavailable"; });

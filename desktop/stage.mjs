@@ -8,7 +8,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist);
 await Promise.all(
   ["style.css", "assets", "mufiz.wasm", "repl.wasm", "LICENSE-MufiZ",
-   "vendor/LICENSE-APACHE", "vendor/LICENSE-MIT"].map((path) =>
+   "vendor/LICENSE-APACHE", "vendor/LICENSE-MIT", "src-tauri/tauri.conf.json"].map((path) =>
     cp(new URL(path, root), new URL(path, dist), { recursive: true }),
   ),
 );

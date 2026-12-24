@@ -1206,6 +1206,11 @@ input[type="checkbox"] {
   color: var(--muted);
   font-family: var(--mono);
 }
+#studio-version {
+  margin: 5px 0 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
 #docs-dialog {
   width: min(820px, 92vw);
 }
