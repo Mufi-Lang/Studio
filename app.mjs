@@ -2346,7 +2346,7 @@ function viewProjectDocs() {
 async function buildDocs() {
   if (!wasm || buildingDocs) return;
   buildingDocs = true;
-  buildDocsButton.disabled = true;
+  buildDocsButton.disabled = $("#docs-refresh").disabled = true;
   const id = projectId;
   const generation = compilerGeneration;
   $("#docs-page-label").hidden = true;
@@ -2373,7 +2373,7 @@ async function buildDocs() {
     if (projectId === id) docsMessage(error.message);
   } finally {
     buildingDocs = false;
-    buildDocsButton.disabled = false;
+    buildDocsButton.disabled = $("#docs-refresh").disabled = false;
     viewDocsButton.disabled = !projectDocs.has(projectId);
   }
 }
@@ -2382,6 +2382,16 @@ buildDocsButton.onclick = buildDocs;
 viewDocsButton.onclick = viewProjectDocs;
 docsPage.onchange = () => showDocsPage(docsPage.value);
 $("#docs-close").onclick = closeDocs;
+$("#docs-refresh").onclick = async () => {
+  const page = docsPage.value;
+  await buildDocs();
+  // Return to the page being read, if the rebuild still has it.
+  const pages = projectDocs.get(projectId);
+  if (!docsPanel.hidden && !docsFrame.hidden && pages?.has(page)) {
+    docsPage.value = page;
+    showDocsPage(page);
+  }
+};
 quickDocsButton.onclick = () => {
   if (!docsPanel.hidden) closeDocs();
   else if (buildingDocs) openDocs();
