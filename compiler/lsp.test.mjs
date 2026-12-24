@@ -6,7 +6,7 @@ import { runMufi } from "../runtime.mjs";
 import { readStdlib, runLanguageServer } from "../lsp-session.mjs";
 
 const module = await WebAssembly.compile(
-  await readFile(new URL("../mufiz.wasm", import.meta.url)),
+  await readFile(new URL("../compilers/0.13.0/mufiz.wasm", import.meta.url)),
 );
 
 test("WASM language server checks unsaved files and follows imports", async () => {

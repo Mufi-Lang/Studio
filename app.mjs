@@ -1755,9 +1755,92 @@ function applyPreferences() {
     else if (field.type === "checkbox") field.checked = value;
     else field.value = String(value);
   }
+  if (requestedCompiler && preferences.compilerVersion !== requestedCompiler)
+    void loadCompiler();
   closeCompletions();
   scheduleLiveDiagnostics();
   updatePosition();
+}
+
+let requestedCompiler;
+let compilerGeneration = 0;
+
+async function loadCompiler() {
+  requestedCompiler = preferences.compilerVersion;
+  const generation = ++compilerGeneration;
+
+  // Drop everything that came from the previous compiler.
+  wasm = replWasm = undefined;
+  resetRepl();
+  projectDocs.clear();
+  closeDocs();
+  closeCompletions();
+  coreCompletions = new Map();
+  liveKey = null;
+  runButton.disabled = buildDocsButton.disabled = true;
+  viewDocsButton.disabled = quickDocsButton.disabled = true;
+  runtimeStatus.classList.remove("ready", "failed");
+  runtimeStatus.lastElementChild.textContent = "Loading WebAssembly";
+  $("#compiler-version").textContent = "Loading MufiZ version…";
+
+  try {
+    const response = await fetch("./compilers/versions.json");
+    if (!response.ok) throw new Error("Could not load the compiler list.");
+    const versions = await response.json();
+    if (generation !== compilerGeneration) return;
+    const version = versions.includes(requestedCompiler) ? requestedCompiler : versions[0];
+    preferences = { ...preferences, compilerVersion: version };
+    requestedCompiler = version;
+    const select = $("#pref-compiler");
+    select.replaceChildren(...versions.map((v) => new Option(`v${v}`, v)));
+    select.value = version;
+
+    const [compiler, repl] = await Promise.all([
+      loadWasm(`./compilers/${version}/mufiz.wasm`),
+      loadWasm(`./compilers/${version}/repl.wasm`).catch(() => undefined),
+    ]);
+    if (generation !== compilerGeneration) return;
+    wasm = compiler;
+    replWasm = repl;
+  } catch (error) {
+    if (generation !== compilerGeneration) return;
+    $("#compiler-version").textContent = "Compiler unavailable";
+    runtimeStatus.classList.add("failed");
+    runtimeStatus.lastElementChild.textContent = "WASM unavailable";
+    outputs.stderr = error.message;
+    selectTab("stderr");
+    return;
+  }
+
+  updateEntry();
+  scheduleLiveDiagnostics();
+  quickDocsButton.disabled = buildDocsButton.disabled = false;
+  runButton.disabled = false;
+  runtimeStatus.classList.add("ready");
+  runtimeStatus.lastElementChild.textContent = "WASM ready";
+  void compilerTask(["--version"]).then(
+    ({ text }) => {
+      if (generation === compilerGeneration)
+        $("#compiler-version").textContent = text || "Version unavailable";
+    },
+    () => {
+      if (generation === compilerGeneration)
+        $("#compiler-version").textContent = "Version unavailable";
+    },
+  );
+  void languageServer.stdlib().then(
+    (entries) => {
+      if (generation !== compilerGeneration) return;
+      const globals = new Set(["core", "io", "types", "math", "utils"]);
+      coreCompletions = new Map(
+        entries
+          .filter(({ module }) => globals.has(module))
+          .map((entry) => [entry.name, entry]),
+      );
+      if (completion) showCompletions();
+    },
+    () => {},
+  );
 }
 
 function savePreferences(values) {
@@ -2265,6 +2348,7 @@ async function buildDocs() {
   buildingDocs = true;
   buildDocsButton.disabled = true;
   const id = projectId;
+  const generation = compilerGeneration;
   $("#docs-page-label").hidden = true;
   docsMessage("Building project documentation…");
   openDocs();
@@ -2282,6 +2366,7 @@ async function buildDocs() {
     );
     if (!pages.has("docs/index.html"))
       throw new Error("The compiler did not generate docs/index.html.");
+    if (generation !== compilerGeneration) return;
     projectDocs.set(id, pages);
     if (projectId === id && !docsPanel.hidden) viewProjectDocs();
   } catch (error) {
@@ -2303,48 +2388,7 @@ quickDocsButton.onclick = () => {
   else buildDocs();
 };
 
-const replLoading = loadWasm("./repl.wasm")
-  .then((value) => {
-    replWasm = value;
-  })
-  .catch(() => {});
-try {
-  wasm = await loadWasm("./mufiz.wasm");
-  updateEntry();
-  scheduleLiveDiagnostics();
-  quickDocsButton.disabled = false;
-  buildDocsButton.disabled = false;
-  void compilerTask(["--version"]).then(
-    ({ text }) => {
-      $("#compiler-version").textContent = text || "Version unavailable";
-    },
-    () => {
-      $("#compiler-version").textContent = "Version unavailable";
-    },
-  );
-  void languageServer.stdlib().then(
-    (entries) => {
-      const globals = new Set(["core", "io", "types", "math", "utils"]);
-      coreCompletions = new Map(
-        entries
-          .filter(({ module }) => globals.has(module))
-          .map((entry) => [entry.name, entry]),
-      );
-      if (completion) showCompletions();
-    },
-    () => {},
-  );
-  runtimeStatus.classList.add("ready");
-  runtimeStatus.lastElementChild.textContent = "WASM ready";
-  await replLoading;
-  runButton.disabled = false;
-} catch (error) {
-  $("#compiler-version").textContent = "Compiler unavailable";
-  runtimeStatus.classList.add("failed");
-  runtimeStatus.lastElementChild.textContent = "WASM unavailable";
-  outputs.stderr = error.message;
-  selectTab("stderr");
-}
+await loadCompiler();
 
 void fetch("./src-tauri/tauri.conf.json")
   .then((response) => {

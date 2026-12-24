@@ -1,7 +1,7 @@
 # Mufi Studio
 
 Mufi Studio runs MufiZ locally in your browser or as a desktop app. The bundle includes the
-MufiZ v0.11.0 WASI CLI and a persistent REPL module built from the same
+MufiZ v0.12.0 WASI CLI (default) and a v0.13.0 development build, each with a persistent REPL module built from the same
 compiler and VM, using Zig 0.17.1. The CLI includes MufiZ project documentation support.
 
 ## Desktop app
@@ -199,11 +199,16 @@ The browser provides virtual files and preloaded standard input. The bundled
 CLI supports `pm docs` in the virtual workspace. Host OS networking and direct
 access to files on the computer are outside the browser runtime.
 
-## Rebuild the WebAssembly modules
+## Compiler versions
 
-In MufiZ, run `zig build wasm -Doptimize=ReleaseSafe` and copy
-`zig-out/wasm/mufiz.wasm` into this directory. From the IDE bundle, run
-`bash compiler/build-repl.sh /path/to/MufiZ` to build the REPL bridge. Run `node --test compiler/repl.test.mjs` to check the built bridge. The WASI
+Each version lives in `compilers/<version>/`, and `compilers/versions.json`
+lists the choices shown in Settings. To add a MufiZ release, run
+`bash compiler/add-version.sh <version>` and add it to that list. The tests
+use the 0.13.0 development build. For an unreleased compiler, copy its
+`mufiz.wasm` into the version folder and run
+`bash compiler/build-repl.sh /path/to/MufiZ <version>`.
+
+The WASI
 host is [browser_wasi_shim 0.4.2](https://github.com/bjorn3/browser_wasi_shim),
 vendored with its licenses.
 

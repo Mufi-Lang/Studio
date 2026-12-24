@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ide_dir=$(cd "$(dirname "$0")/.." && pwd)
-repo=$(cd "${1:?usage: build-repl.sh /path/to/MufiZ}" && pwd)
+repo=$(cd "${1:?usage: build-repl.sh /path/to/MufiZ VERSION}" && pwd)
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp -R "$repo/src" "$stage/src"
@@ -21,4 +21,4 @@ OPTIONS
 zig build-exe -target wasm32-wasi -O ReleaseSafe -fno-entry -rdynamic \
   --dep features --dep debug "-Mroot=$stage/src/ide_repl.zig" \
   "-Mfeatures=$stage/features.zig" "-Mdebug=$stage/debug.zig" \
-  "-femit-bin=$ide_dir/repl.wasm"
+  "-femit-bin=$ide_dir/compilers/${2:?missing VERSION}/repl.wasm"

@@ -6,7 +6,7 @@ import { parseDiagnostics } from "../diagnostics.mjs";
 import { startRepl } from "../runtime.mjs";
 
 test("WASI REPL retains its session and reports source locations after failures", async () => {
-  const bytes = await readFile(new URL("../repl.wasm", import.meta.url));
+  const bytes = await readFile(new URL("../compilers/0.13.0/repl.wasm", import.meta.url));
   const evaluate = await startRepl(await WebAssembly.compile(bytes));
   let files = { "broken.mufi": "var broken = ;" };
 
@@ -65,7 +65,7 @@ test("WASI REPL retains its session and reports source locations after failures"
 });
 
 test("typed JSON errors leave the WASI REPL usable and null round-trips", async () => {
-  const bytes = await readFile(new URL("../repl.wasm", import.meta.url));
+  const bytes = await readFile(new URL("../compilers/0.13.0/repl.wasm", import.meta.url));
   const evaluate = await startRepl(await WebAssembly.compile(bytes));
   const malformed = evaluate({ source: 'from serde import serde_from_json, serde_to_json; serde_from_json("null trailing");', files: {}, stdin: "" });
   assert.equal(malformed.code, 2);
@@ -82,7 +82,7 @@ test("typed JSON errors leave the WASI REPL usable and null round-trips", async 
 });
 
 test("a rejected tensor write preserves the value and keeps the REPL usable", async () => {
-  const bytes = await readFile(new URL("../repl.wasm", import.meta.url));
+  const bytes = await readFile(new URL("../compilers/0.13.0/repl.wasm", import.meta.url));
   const evaluate = await startRepl(await WebAssembly.compile(bytes));
   const created = evaluate({ source: "from tensor import tensor_eye, tensor_set_2d, tensor_get_2d; var savedTensor = tensor_eye(2);", files: {}, stdin: "" });
   assert.equal(created.code, 0);
@@ -105,7 +105,7 @@ test("a rejected tensor write preserves the value and keeps the REPL usable", as
 });
 
 test("scanner failures and runtime unwinding leave captured values usable", async () => {
-  const bytes = await readFile(new URL("../repl.wasm", import.meta.url));
+  const bytes = await readFile(new URL("../compilers/0.13.0/repl.wasm", import.meta.url));
   const evaluate = await startRepl(await WebAssembly.compile(bytes));
   const invalid = evaluate({ source: 'var text = "open', files: {}, stdin: "" });
   assert.equal(invalid.code, 1);

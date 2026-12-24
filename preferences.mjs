@@ -26,6 +26,7 @@ export const preferenceDefaults = Object.freeze({
   autocomplete: true,
   signatureHelp: true,
   liveDiagnostics: true,
+  compilerVersion: "0.12.0",
 });
 
 export function normalizePreferences(saved) {
@@ -41,5 +42,7 @@ export function normalizePreferences(saved) {
     autocomplete: typeof value.autocomplete === "boolean" ? value.autocomplete : defaults.autocomplete,
     signatureHelp: typeof value.signatureHelp === "boolean" ? value.signatureHelp : defaults.signatureHelp,
     liveDiagnostics: typeof value.liveDiagnostics === "boolean" ? value.liveDiagnostics : defaults.liveDiagnostics,
+    compilerVersion: /^\d+\.\d+\.\d+$/.test(value.compilerVersion)
+      ? value.compilerVersion : defaults.compilerVersion,
   };
 }
