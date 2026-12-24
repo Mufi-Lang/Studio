@@ -110,12 +110,14 @@ try {
 
 const commandDialog = $("#command-dialog");
 const argumentField = $("#arguments");
-const docsDialog = $("#docs-dialog");
+const docsPanel = $("#docs-panel");
 const buildDocsButton = $("#build-docs");
 const formatProjectButton = $("#format-project");
 const viewDocsButton = $("#view-docs");
 const docsPage = $("#docs-page");
-const docsContent = $("#docs-content");
+const docsFrame = $("#docs-frame");
+const docsStatus = $("#docs-status");
+const quickDocsButton = $("#quick-docs");
 const projectDocs = new Map();
 let buildingDocs = false;
 const stdinField = $("#stdin");
@@ -271,6 +273,7 @@ function chooseProject(id) {
   deletedFile = null;
   projectId = id;
   viewDocsButton.disabled = !projectDocs.has(id);
+  closeDocs();
   files = new Map(project.files);
   if (isGeneratedTrace(files.get(traceFile))) files.delete(traceFile);
   const available = workspaceFiles();
@@ -647,6 +650,7 @@ function viewFiles() {
       button.className = "file";
       button.textContent = path.split("/").at(-1);
       button.title = path;
+      button.dataset.type = path.split(".").at(-1);
       button.setAttribute("aria-current", String(path === active));
       button.onclick = () => selectFile(path);
       const remove = document.createElement("button");
@@ -686,6 +690,7 @@ function viewTabs() {
       title.className = "tab-name";
       title.textContent = name.split("/").at(-1);
       title.title = name;
+      title.dataset.type = name.split(".").at(-1);
       title.setAttribute("aria-pressed", String(name === active));
       title.onclick = () => selectFile(name);
       const close = document.createElement("button");
@@ -2180,80 +2185,60 @@ function compilerTask(args, inputFiles = {}) {
 }
 
 function openDocs() {
-  if (!docsDialog.open) docsDialog.showModal();
+  docsPanel.hidden = false;
+  $(".studio").classList.add("docs-open");
+  quickDocsButton.setAttribute("aria-pressed", "true");
 }
 
-const docsTags = new Set([
-  "A",
-  "ARTICLE",
-  "B",
-  "BR",
-  "CODE",
-  "DD",
-  "DIV",
-  "DL",
-  "DT",
-  "EM",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "HR",
-  "I",
-  "LI",
-  "OL",
-  "P",
-  "PRE",
-  "SECTION",
-  "SPAN",
-  "STRONG",
-  "TABLE",
-  "TBODY",
-  "TD",
-  "TH",
-  "THEAD",
-  "TR",
-  "UL",
-]);
+function closeDocs() {
+  docsPanel.hidden = true;
+  $(".studio").classList.remove("docs-open");
+  quickDocsButton.setAttribute("aria-pressed", "false");
+}
 
-function showDocsPage(path) {
+function docsMessage(text) {
+  docsStatus.textContent = text;
+  docsStatus.hidden = false;
+  docsFrame.hidden = true;
+}
+
+function showDocsPage(path, hash = "") {
   const pages = projectDocs.get(projectId);
-  const template = document.createElement("template");
-  template.innerHTML = pages.get(path);
-  const main = template.content.querySelector("main");
-  if (!main) {
-    docsContent.textContent =
-      "The generated page has no documentation content.";
-    return;
-  }
-  // Project comments can contain HTML. Copy only passive documentation markup.
-  function copyNode(node) {
-    if (node.nodeType === Node.TEXT_NODE)
-      return document.createTextNode(node.data);
-    if (!docsTags.has(node.tagName)) return document.createDocumentFragment();
-    const copy = document.createElement(node.tagName.toLowerCase());
-    if (node.id) copy.id = `doc-${node.id}`;
-    if (node.tagName === "A") {
-      const href = node.getAttribute("href") || "";
-      const page = `docs/${href}`;
-      if (pages.has(page) || href.startsWith("#")) {
-        copy.href = "#";
-        copy.onclick = (event) => {
-          event.preventDefault();
-          if (href.startsWith("#")) {
-            document.getElementById(`doc-${href.slice(1)}`)?.scrollIntoView();
-          } else {
-            docsPage.value = page;
-            showDocsPage(page);
-          }
-        };
+  const page = new DOMParser().parseFromString(pages.get(path), "text/html");
+  // Project comments can contain HTML, so remove anything active.
+  page.querySelectorAll("script, meta, base, link, iframe, object, embed, #search")
+    .forEach((node) => node.remove());
+  for (const node of page.querySelectorAll("*"))
+    for (const { name } of [...node.attributes])
+      if (name.startsWith("on")) node.removeAttribute(name);
+  const policy = page.createElement("meta");
+  policy.httpEquiv = "Content-Security-Policy";
+  policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+  const style = page.createElement("style");
+  style.textContent = pages.get("docs/style.css") || "";
+  page.head.prepend(policy);
+  page.head.append(style);
+
+  docsFrame.onload = () => {
+    const view = docsFrame.contentDocument;
+    view.addEventListener("click", (event) => {
+      const link = event.target.closest("a[href]");
+      if (!link) return;
+      event.preventDefault();
+      const [file, anchor = ""] = link.getAttribute("href").split("#");
+      const target = file ? `docs/${file}` : path;
+      if (file && pages.has(target)) {
+        docsPage.value = target;
+        showDocsPage(target, anchor);
+      } else if (!file) {
+        view.getElementById(anchor)?.scrollIntoView();
       }
-    }
-    copy.append(...Array.from(node.childNodes, copyNode));
-    return copy;
-  }
-  docsContent.replaceChildren(...Array.from(main.childNodes, copyNode));
-  docsContent.scrollTop = 0;
+    });
+    if (hash) view.getElementById(hash)?.scrollIntoView();
+  };
+  docsStatus.hidden = true;
+  docsFrame.hidden = false;
+  docsFrame.srcdoc = `<!DOCTYPE html>${page.documentElement.outerHTML}`;
 }
 
 function viewProjectDocs() {
@@ -2261,7 +2246,7 @@ function viewProjectDocs() {
   if (!pages) return;
   docsPage.replaceChildren(
     ...Array.from(
-      pages.keys(),
+      [...pages.keys()].filter((path) => path.endsWith(".html")),
       (path) =>
         new Option(
           path === "docs/index.html" ? "Overview" : path.slice(5, -5),
@@ -2281,7 +2266,7 @@ async function buildDocs() {
   buildDocsButton.disabled = true;
   const id = projectId;
   $("#docs-page-label").hidden = true;
-  docsContent.textContent = "Building project documentation…";
+  docsMessage("Building project documentation…");
   openDocs();
   const sources = Object.fromEntries(
     [...files].filter(
@@ -2292,15 +2277,15 @@ async function buildDocs() {
     const result = await compilerTask(["pm", "docs"], sources);
     const pages = new Map(
       Object.entries(result.files || {}).filter(
-        ([path]) => path.startsWith("docs/") && path.endsWith(".html"),
+        ([path]) => path.startsWith("docs/") && (path.endsWith(".html") || path === "docs/style.css"),
       ),
     );
     if (!pages.has("docs/index.html"))
       throw new Error("The compiler did not generate docs/index.html.");
     projectDocs.set(id, pages);
-    if (projectId === id && docsDialog.open) viewProjectDocs();
+    if (projectId === id && !docsPanel.hidden) viewProjectDocs();
   } catch (error) {
-    if (projectId === id) docsContent.textContent = error.message;
+    if (projectId === id) docsMessage(error.message);
   } finally {
     buildingDocs = false;
     buildDocsButton.disabled = false;
@@ -2311,6 +2296,12 @@ async function buildDocs() {
 buildDocsButton.onclick = buildDocs;
 viewDocsButton.onclick = viewProjectDocs;
 docsPage.onchange = () => showDocsPage(docsPage.value);
+$("#docs-close").onclick = closeDocs;
+quickDocsButton.onclick = () => {
+  if (!docsPanel.hidden) closeDocs();
+  else if (buildingDocs) openDocs();
+  else buildDocs();
+};
 
 const replLoading = loadWasm("./repl.wasm")
   .then((value) => {
@@ -2321,6 +2312,7 @@ try {
   wasm = await loadWasm("./mufiz.wasm");
   updateEntry();
   scheduleLiveDiagnostics();
+  quickDocsButton.disabled = false;
   buildDocsButton.disabled = false;
   void compilerTask(["--version"]).then(
     ({ text }) => {
