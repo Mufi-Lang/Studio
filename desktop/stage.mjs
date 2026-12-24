@@ -8,10 +8,14 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist);
 await Promise.all(
   ["style.css", "assets", "compilers", "LICENSE-MufiZ",
-   "vendor/LICENSE-APACHE", "vendor/LICENSE-MIT", "src-tauri/tauri.conf.json"].map((path) =>
+   "vendor/LICENSE-APACHE", "vendor/LICENSE-MIT"].map((path) =>
     cp(new URL(path, root), new URL(path, dist), { recursive: true }),
   ),
 );
+
+// Tauri rejects a src-tauri folder in frontendDist, so stage only the version.
+const { version } = JSON.parse(await readFile(new URL("src-tauri/tauri.conf.json", root), "utf8"));
+await writeFile(new URL("studio-version.json", dist), JSON.stringify({ version }));
 
 const html = await readFile(new URL("playground.html", root), "utf8");
 await writeFile(new URL("index.html", dist), html.replace("<html ", "<html data-native-menus "));

@@ -2400,7 +2400,8 @@ quickDocsButton.onclick = () => {
 
 await loadCompiler();
 
-void fetch("./src-tauri/tauri.conf.json")
+void fetch(document.documentElement.hasAttribute("data-native-menus")
+  ? "./studio-version.json" : "./src-tauri/tauri.conf.json")
   .then((response) => {
     if (!response.ok) throw new Error(response.statusText);
     return response.json();
