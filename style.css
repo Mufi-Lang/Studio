@@ -760,49 +760,51 @@ select option {
   flex: 1;
   min-height: 0;
 }
-#editor,
-#highlight,
-#line-numbers {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  padding: 7px 12px;
-  font: var(--editor-font-size)/calc(var(--editor-font-size) + 9px) var(--mono);
-  tab-size: var(--editor-tab-size);
-}
-#line-numbers {
-  width: 50px;
-  flex: none;
-  color: var(--dim);
-  text-align: right;
-  overflow: hidden;
-  user-select: none;
-}
 .editor-surface {
   position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
 }
-#highlight,
-#editor {
+#editor,
+.cm-editor {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  white-space: pre;
-  overflow: auto;
 }
-#highlight {
-  pointer-events: none;
-  color: var(--text);
-  scrollbar-width: none;
-}
+/* Keep CodeMirror's internal z-indexes below Studio's popups. */
 #editor {
-  resize: none;
-  background: transparent;
-  color: transparent;
+  z-index: 0;
+  color: var(--text);
+}
+.cm-editor .cm-scroller {
+  font: var(--editor-font-size)/calc(var(--editor-font-size) + 9px) var(--mono);
+}
+.cm-editor .cm-content {
+  padding: 7px 0;
   caret-color: var(--text);
-  outline: none;
+}
+.cm-editor .cm-line {
+  padding: 0 12px;
+}
+.cm-editor .cm-cursor {
+  border-left-color: var(--text);
+}
+.cm-editor .cm-gutters {
+  background: transparent;
+  color: var(--dim);
+  border: 0;
+}
+.cm-editor .cm-selectionBackground,
+.cm-editor.cm-focused .cm-selectionBackground {
+  background: var(--selection);
+}
+.cm-editor .cm-panels {
+  background: var(--chrome);
+  color: inherit;
+}
+.cm-editor .cm-gutterElement.diagnostic-gutter-line {
+  color: #ff7b72;
+  font-weight: 700;
 }
 #completions,
 #signature-help {
@@ -852,10 +854,6 @@ select option {
   padding: 6px 9px;
   color: var(--muted);
   font-size: 12px;
-}
-#editor::selection {
-  background: var(--selection);
-  color: transparent;
 }
 .token-keyword {
   color: var(--syntax-keyword);
@@ -1023,8 +1021,6 @@ button.diagnostic-row:hover .diagnostic-location {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  max-height: 286px;
-  overflow-y: auto;
   padding: 3px;
   scrollbar-gutter: stable;
 }
@@ -1396,10 +1392,6 @@ dialog .actions {
   .brand img {
     width: 25px;
   }
-  #line-numbers {
-    width: 33px;
-    padding-inline: 6px;
-  }
 }
 
 #run {
@@ -1525,22 +1517,6 @@ dialog .actions {
   font-weight: 700;
 }
 
-#find-bar {
-  position: fixed;
-  top: 88px;
-  right: 16px;
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-width: calc(100vw - 32px);
-  padding: 8px;
-  background: var(--chrome);
-  border: 1px solid var(--line);
-}
-#find-bar[hidden] {
-  display: none;
-}
 #picker {
   width: min(560px, 92vw);
   margin-top: 12vh;
@@ -1557,4 +1533,90 @@ dialog .actions {
 #picker li button {
   width: 100%;
   text-align: left;
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+.settings-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+#settings-dialog[open] {
+  height: min(620px, 90vh);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.cm-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cm-editor .cm-activeLine {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--line);
+}
+.cm-editor .cm-panel.cm-search input,
+.cm-editor .cm-panel.cm-search button {
+  background: var(--workspace);
+  background-image: none;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+.cm-editor .cm-panel.cm-search input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.cm-editor .cm-panel.cm-search button:hover {
+  background: var(--hover);
+}
+.cm-editor .cm-panel.cm-search button[name="close"] {
+  border: 0;
+  background: none;
+}
+.cm-editor .cm-searchMatch {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  outline: 1px solid var(--accent);
+}
+
+#stdin {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 14px;
+  background: transparent;
+  color: var(--text);
+  font: 12px/1.6 var(--mono);
+}
+#stdin[hidden] {
+  display: none;
+}
+.cm-editor .cm-panel.cm-search {
+  font-size: 13px;
+  padding: 8px 32px 8px 10px;
+}
+.cm-editor .cm-panel.cm-search input,
+.cm-editor .cm-panel.cm-search button,
+.cm-editor .cm-panel.cm-search label {
+  font-size: 13px;
 }

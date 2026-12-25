@@ -1,4 +1,5 @@
 import { initEditorTools } from "./editor-tools.mjs";
+import { createEditor } from "./editor.mjs";
 import {
   canOpenDirectory,
   directoryChanges,
@@ -28,7 +29,6 @@ import {
 import { isGeneratedTrace, normalizePath, traceFile } from "./runtime.mjs";
 
 const $ = (selector) => document.querySelector(selector);
-const editor = $("#editor");
 const completionPopup = $("#completions");
 const signatureHelp = $("#signature-help");
 const projectSymbols = createProjectIndex();
@@ -100,6 +100,19 @@ themeSearch.addEventListener("input", () => {
   $("#theme-no-results").hidden = found;
   themeGrid.scrollTop = 0;
 });
+const tokenPattern = new RegExp(
+  String.raw`\/\/[^\n]*|"(?:\\[^]|[^"\\])*"?|\b(?:${[...keywords].join("|")})\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][\w]*(?=\s*\()`,
+  "g",
+);
+const zonTokenPattern =
+  /(?<comment>\/\/[^\r\n]*)|(?<string>\\\\[^\r\n]*|"(?:\\[^]|[^"\\\r\n])*"?|'(?:\\[^]|[^'\\\r\n])*')|(?<field>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*")(?=\s*=))|(?<tag>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*"))|(?<keyword>\b(?:true|false|null|inf|nan)\b)|(?<number>-?\b(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]?[\d_]+)?|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?)\b)/g;
+// Declared early: preferences configure the editor as soon as they load.
+const editor = createEditor(document.querySelector("#editor"), (zon) => zon
+  ? { pattern: zonTokenPattern,
+      className: (m) => `token-${Object.keys(m.groups).find((k) => m.groups[k] !== undefined)}` }
+  : { pattern: tokenPattern,
+      className: ([t]) => t.startsWith("//") ? "token-comment" : t.startsWith('"') ? "token-string"
+        : /^\d/.test(t) ? "token-number" : keywords.has(t) ? "token-keyword" : "token-call" });
 let preferences = preferenceDefaults;
 try {
   preferences = normalizePreferences(
@@ -529,46 +542,8 @@ function updateEntry() {
   entryPicker.disabled = Boolean(worker) || !entry;
 }
 
-const tokenPattern = new RegExp(
-  String.raw`\/\/[^\n]*|"(?:\\[^]|[^"\\])*"?|\b(?:${[...keywords].join("|")})\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][\w]*(?=\s*\()`,
-  "g",
-);
-const zonTokenPattern =
-  /(?<comment>\/\/[^\r\n]*)|(?<string>\\\\[^\r\n]*|"(?:\\[^]|[^"\\\r\n])*"?|'(?:\\[^]|[^'\\\r\n])*')|(?<field>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*")(?=\s*=))|(?<tag>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*"))|(?<keyword>\b(?:true|false|null|inf|nan)\b)|(?<number>-?\b(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]?[\d_]+)?|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?)\b)/g;
-let highlightedZon = false;
-let highlighted = null;
 function updateHighlight() {
-  const layer = $("#highlight");
-  const source = editor.value;
-  const zon = active?.toLowerCase().endsWith(".zon") ?? false;
-  if (source !== highlighted || zon !== highlightedZon) {
-    highlighted = source;
-    highlightedZon = zon;
-    const fragment = document.createDocumentFragment();
-    let offset = 0;
-    for (const match of source.matchAll(zon ? zonTokenPattern : tokenPattern)) {
-      const token = match[0];
-      fragment.append(source.slice(offset, match.index));
-      const span = document.createElement("span");
-      if (zon)
-        span.className = `token-${Object.keys(match.groups).find(
-          (name) => match.groups[name] !== undefined,
-        )}`;
-      else if (token.startsWith("//")) span.className = "token-comment";
-      else if (token.startsWith('"')) span.className = "token-string";
-      else if (/^\d/.test(token)) span.className = "token-number";
-      else if (keywords.has(token)) span.className = "token-keyword";
-      else span.className = "token-call";
-      span.textContent = token;
-      fragment.append(span);
-      offset = match.index + token.length;
-    }
-    // Keep an invisible glyph so WebKit and Chromium can measure the final caret.
-    fragment.append(source.slice(offset) + "\u200b");
-    layer.replaceChildren(fragment);
-  }
-  layer.scrollTop = editor.scrollTop;
-  layer.scrollLeft = editor.scrollLeft;
+  editor.setLanguage(active?.toLowerCase().endsWith(".zon") ?? false);
 }
 
 function updatePosition() {
@@ -582,28 +557,9 @@ function updatePosition() {
 }
 
 function updateGutter() {
-  const lines = active ? editor.value.split("\n").length : 0;
-  const errorLines = new Set(
+  editor.setErrorLines(new Set(
     liveDiagnostics?.diagnostics.map(({ primarySpan }) => primarySpan.line),
-  );
-  const gutter = $("#line-numbers");
-  const key = [lines, ...errorLines].join(",");
-  if (gutter.dataset.lines !== key) {
-    gutter.dataset.lines = key;
-    const fragment = document.createDocumentFragment();
-    for (let line = 1; line <= lines; line++) {
-      if (errorLines.has(line)) {
-        const marker = document.createElement("span");
-        marker.className = "diagnostic-gutter-line";
-        marker.textContent = String(line);
-        fragment.append(marker, "\n");
-      } else {
-        fragment.append(String(line), "\n");
-      }
-    }
-    gutter.replaceChildren(fragment);
-  }
-  gutter.scrollTop = editor.scrollTop;
+  ));
 }
 
 function workspaceFiles() {
@@ -1068,7 +1024,9 @@ function selectTab(tab) {
   const panel = $("#structured-diagnostics");
   const structured = tab === "stderr" && outputs.report;
   panel.hidden = !structured;
-  $("#console").hidden = tab === "repl" || Boolean(structured);
+  $("#console").hidden = tab === "repl" || tab === "input" || Boolean(structured);
+  stdinField.hidden = tab !== "input";
+  $("#clear").hidden = tab === "input";
   if (structured)
     showStructuredDiagnostics(panel, outputs.report, outputs.sourceFiles);
   if (tab === "repl") refreshRepl();
@@ -1081,7 +1039,7 @@ function selectTab(tab) {
   $("#console").textContent =
     text?.replaceAll("\0", "") ||
     (tab === "stderr" ? "No diagnostics." : "Run a script to see its output.");
-  $("#save-output").disabled = !text;
+  $("#save-output").disabled = tab === "input" || !text;
 }
 
 const lockedControls = [
@@ -1307,34 +1265,11 @@ function closeCompletions() {
 }
 
 function editorTextRange(start, end = start) {
-  const walker = document.createTreeWalker(
-    $("#highlight"),
-    NodeFilter.SHOW_TEXT,
-  );
-  const range = document.createRange();
-  let offset = 0;
-  let started = false;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const limit = offset + node.length;
-    // At a boundary after a newline, use the next line's text node.
-    if (
-      !started &&
-      (start < limit || (start === limit && !node.data.endsWith("\n")))
-    ) {
-      range.setStart(node, start - offset);
-      started = true;
-    }
-    if (started && end <= limit) {
-      range.setEnd(node, end - offset);
-      return range;
-    }
-    offset = limit;
-  }
-  return null;
+  return editor.range(start, end);
 }
 
 function positionCompletions(popup = completionPopup) {
-  const bounds = $("#highlight").getBoundingClientRect();
+  const bounds = editor.scroller.getBoundingClientRect();
   const range = editorTextRange(editor.selectionStart);
   if (!range) return closeCompletions();
   const caret = range.getBoundingClientRect();
@@ -1508,7 +1443,7 @@ function revealEditorRange(path, start, end) {
   editor.focus();
   editor.setSelectionRange(start, end);
   const line = editor.value.slice(0, start).split("\n").length - 1;
-  const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
+  const lineHeight = Number.parseFloat(getComputedStyle(editor.element).lineHeight);
   editor.scrollTop = Math.max(0, line * lineHeight - editor.clientHeight / 3);
   updatePosition();
 }
@@ -1715,21 +1650,6 @@ editor.addEventListener("keydown", (event) => {
   }
   if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
     closeCompletions();
-  if (
-    event.key === "Tab" && !event.shiftKey && !editor.readOnly &&
-    !editor.value.slice(editor.selectionStart, editor.selectionEnd).includes("\n")
-  ) {
-    event.preventDefault();
-    editor.setRangeText(
-      preferences.indentStyle === "tabs"
-        ? "\t"
-        : " ".repeat(preferences.indentWidth),
-      editor.selectionStart,
-      editor.selectionEnd,
-      "end",
-    );
-    editor.dispatchEvent(new Event("input"));
-  }
 });
 function applyTheme() {
   const theme =
@@ -1752,7 +1672,16 @@ function applyPreferences() {
   const style = document.documentElement.style;
   style.setProperty("--editor-font-size", `${preferences.fontSize}px`);
   style.setProperty("--editor-tab-size", preferences.indentWidth);
-  $("#line-numbers").hidden = !preferences.lineNumbers;
+  editor.configure({
+    numbers: preferences.lineNumbers,
+    wrap: preferences.wordWrap,
+    activeLine: preferences.activeLine,
+    brackets: preferences.closeBrackets,
+    folding: preferences.codeFolding,
+    matches: preferences.highlightMatches,
+    tabSize: preferences.indentWidth,
+    unit: preferences.indentStyle === "tabs" ? "\t" : " ".repeat(preferences.indentWidth),
+  });
   for (const field of preferenceFields) {
     const value = preferences[field.dataset.preference];
     if (field.type === "radio") field.checked = field.value === value;
@@ -1870,6 +1799,14 @@ for (const field of preferenceFields) {
     savePreferences({ ...preferences, [key]: value });
   });
 }
+const settingsTabs = [...settingsDialog.querySelectorAll('[role="tab"]')];
+for (const tab of settingsTabs)
+  tab.onclick = () => {
+    for (const other of settingsTabs) {
+      other.setAttribute("aria-selected", String(other === tab));
+      document.getElementById(other.getAttribute("aria-controls")).hidden = other !== tab;
+    }
+  };
 $("#reset-preferences").onclick = () => savePreferences(preferenceDefaults);
 systemTheme.addEventListener("change", () => {
   if (preferences.theme === "system") applyTheme();
@@ -2424,7 +2361,6 @@ initEditorTools({
   active: () => active,
   open: selectFile,
   rename: renameFile,
-  unit: () => preferences.indentStyle === "tabs" ? "\t" : " ".repeat(preferences.indentWidth),
 });
 
 await loadCompiler();

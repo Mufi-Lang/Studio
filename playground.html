@@ -88,19 +88,8 @@
         </div>
         <div id="filename" class="breadcrumbs">main.mufi</div>
         <div class="code-area">
-          <pre id="line-numbers" aria-hidden="true">1</pre>
           <div class="editor-surface">
-            <pre id="highlight" aria-hidden="true"></pre>
-            <textarea
-              id="editor"
-              aria-label="File editor"
-              aria-autocomplete="list"
-              aria-controls="completion-list"
-              spellcheck="false"
-              autocapitalize="off"
-              autocomplete="off"
-              wrap="off"
-            ></textarea>
+            <div id="editor"></div>
             <div id="live-error-marks"></div>
             <section id="live-diagnostics" aria-label="Live compiler diagnostic" hidden></section>
             <div id="signature-help" role="status" hidden></div>
@@ -141,6 +130,7 @@
             >
               REPL
             </button>
+            <button role="tab" aria-selected="false" data-tab="input">Input</button>
           </div>
           <div class="actions dock-actions">
             <button
@@ -163,6 +153,8 @@
         <pre id="console" role="tabpanel" tabindex="0">
 Run a script to see its output.</pre
         >
+        <textarea id="stdin" role="tabpanel" aria-label="Standard input" spellcheck="false"
+          placeholder="Standard input: text supplied to input() on the next run" hidden></textarea>
         <div id="structured-diagnostics" role="tabpanel" aria-label="Diagnostics" hidden></div>
         <section id="repl-pane" aria-label="REPL console" hidden>
           <pre id="repl-console" tabindex="0"></pre>
@@ -226,13 +218,21 @@ Run a script to see its output.</pre
       <header class="settings-header">
         <h2 id="settings-title">Settings</h2>
       </header>
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" role="tab" id="tab-appearance" aria-controls="panel-appearance" aria-selected="true">Appearance</button>
+        <button type="button" role="tab" id="tab-editor" aria-controls="panel-editor" aria-selected="false">Editor</button>
+        <button type="button" role="tab" id="tab-versions" aria-controls="panel-versions" aria-selected="false">Versions</button>
+      </div>
       <div class="settings-body">
+        <div role="tabpanel" id="panel-appearance" aria-labelledby="tab-appearance">
         <fieldset class="theme-settings">
           <legend>Theme</legend>
           <input id="theme-search" class="theme-search" type="search" aria-label="Search themes" placeholder="Search themes" autocomplete="off">
           <div class="theme-grid" id="theme-grid"></div>
           <p id="theme-no-results" role="status" hidden>No matching themes.</p>
         </fieldset>
+        </div>
+        <div role="tabpanel" id="panel-editor" aria-labelledby="tab-editor" hidden>
         <div class="settings-columns">
           <fieldset class="preference-group">
             <legend>Editor</legend>
@@ -252,18 +252,19 @@ Run a script to see its output.</pre
           </fieldset>
           <fieldset class="preference-group preference-checks">
             <legend>Editor assistance</legend>
+            <label class="check"><input type="checkbox" data-preference="wordWrap"> Wrap long lines</label>
+            <label class="check"><input type="checkbox" data-preference="activeLine"> Highlight the current line</label>
+            <label class="check"><input type="checkbox" data-preference="closeBrackets"> Close brackets and quotes</label>
+            <label class="check"><input type="checkbox" data-preference="codeFolding"> Show code folding arrows</label>
+            <label class="check"><input type="checkbox" data-preference="highlightMatches"> Highlight matching selections</label>
             <label class="check"><input type="checkbox" data-preference="lineNumbers"> Show line numbers</label>
             <label class="check"><input type="checkbox" data-preference="autocomplete"> Suggest completions while typing</label>
             <label class="check"><input type="checkbox" data-preference="signatureHelp"> Show function signatures</label>
             <label class="check"><input type="checkbox" data-preference="liveDiagnostics"> Show live diagnostics</label>
           </fieldset>
         </div>
-        <div class="settings-columns settings-project">
-          <section class="compiler-settings" aria-labelledby="project-settings-title">
-            <h3 id="project-settings-title">Current project</h3>
-            <label for="stdin">Standard input</label>
-            <textarea id="stdin" rows="3" placeholder="Text supplied to input()"></textarea>
-          </section>
+        </div>
+        <div role="tabpanel" id="panel-versions" aria-labelledby="tab-versions" hidden>
           <section class="compiler-settings" aria-labelledby="compiler-title">
               <h3 id="compiler-title">Versions</h3>
               <p id="studio-version" role="status">Loading Studio version…</p>

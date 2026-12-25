@@ -26,6 +26,11 @@ export const preferenceDefaults = Object.freeze({
   autocomplete: true,
   signatureHelp: true,
   liveDiagnostics: true,
+  wordWrap: false,
+  activeLine: true,
+  closeBrackets: true,
+  codeFolding: true,
+  highlightMatches: true,
   compilerVersion: "0.12.0",
 });
 
@@ -42,6 +47,9 @@ export function normalizePreferences(saved) {
     autocomplete: typeof value.autocomplete === "boolean" ? value.autocomplete : defaults.autocomplete,
     signatureHelp: typeof value.signatureHelp === "boolean" ? value.signatureHelp : defaults.signatureHelp,
     liveDiagnostics: typeof value.liveDiagnostics === "boolean" ? value.liveDiagnostics : defaults.liveDiagnostics,
+    ...Object.fromEntries(
+      ["wordWrap", "activeLine", "closeBrackets", "codeFolding", "highlightMatches"].map((key) =>
+        [key, typeof value[key] === "boolean" ? value[key] : defaults[key]])),
     compilerVersion: /^\d+\.\d+\.\d+$/.test(value.compilerVersion)
       ? value.compilerVersion : defaults.compilerVersion,
   };
