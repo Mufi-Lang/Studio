@@ -1524,3 +1524,37 @@ dialog .actions {
 .diagnostic-gutter-line {
   font-weight: 700;
 }
+
+#find-bar {
+  position: fixed;
+  top: 88px;
+  right: 16px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+}
+#find-bar[hidden] {
+  display: none;
+}
+#picker {
+  width: min(560px, 92vw);
+  margin-top: 12vh;
+}
+#picker input {
+  width: 100%;
+}
+#picker ul {
+  list-style: none;
+  padding: 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+#picker li button {
+  width: 100%;
+  text-align: left;
+}

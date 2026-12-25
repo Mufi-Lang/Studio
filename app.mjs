@@ -1,3 +1,4 @@
+import { initEditorTools } from "./editor-tools.mjs";
 import {
   canOpenDirectory,
   directoryChanges,
@@ -1714,7 +1715,10 @@ editor.addEventListener("keydown", (event) => {
   }
   if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
     closeCompletions();
-  if (event.key === "Tab" && !event.shiftKey && !editor.readOnly) {
+  if (
+    event.key === "Tab" && !event.shiftKey && !editor.readOnly &&
+    !editor.value.slice(editor.selectionStart, editor.selectionEnd).includes("\n")
+  ) {
     event.preventDefault();
     editor.setRangeText(
       preferences.indentStyle === "tabs"
@@ -2397,6 +2401,31 @@ quickDocsButton.onclick = () => {
   else if (buildingDocs) openDocs();
   else buildDocs();
 };
+
+function renameFile(from, to) {
+  const path = normalizePath(to);
+  if (path === from) return;
+  if (worker) throw new Error("Stop the running script first.");
+  if (path === "log.txt") throw new Error("The Output panel manages log.txt.");
+  if (directoryProjects.has(projectId)) validateDirectoryPath(path);
+  if (files.has(path) || [...files.keys()].some((other) =>
+    other !== from && (other.startsWith(path + "/") || path.startsWith(other + "/"))))
+    throw new Error("That path is already in use.");
+  files = new Map([...files].map(([name, text]) => [name === from ? path : name, text]));
+  openFiles = openFiles.map((name) => (name === from ? path : name));
+  if (entry === from) entry = path;
+  selectFile(path);
+}
+
+initEditorTools({
+  editor,
+  files: () => files,
+  names: workspaceFiles,
+  active: () => active,
+  open: selectFile,
+  rename: renameFile,
+  unit: () => preferences.indentStyle === "tabs" ? "\t" : " ".repeat(preferences.indentWidth),
+});
 
 await loadCompiler();
 
