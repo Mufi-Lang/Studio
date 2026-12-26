@@ -70,6 +70,26 @@ export function createLanguageServer(createWorker, getWasm) {
         return { error: error.message };
       }
     },
+    // References, rename and hover: report the server's reason when it refuses.
+    async symbol(files, active, position, feature, extra) {
+      const sources = Object.fromEntries(
+        [...files].filter(([name]) => name.toLowerCase().endsWith(".mufi")));
+      try {
+        const reply = await request({ lsp: { files: sources, active, position, feature, extra } });
+        return { result: reply[feature], error: reply.error };
+      } catch (error) {
+        return { error: error.message };
+      }
+    },
+    async format(path, source, options) {
+      try {
+        return (await request({ lsp: {
+          files: { [path]: source }, active: path, position: null, feature: "formatting", options,
+        } })).formatting;
+      } catch {
+        return undefined;
+      }
+    },
     definition: (files, path, position) => projectRequest(files, path, position, "definition"),
     completion: (files, path, position) => projectRequest(files, path, position, "completion"),
     signatureHelp: (files, path, position) => projectRequest(files, path, position, "signatureHelp"),

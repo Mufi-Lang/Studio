@@ -1620,3 +1620,33 @@ dialog .actions {
 .cm-editor .cm-panel.cm-search label {
   font-size: 13px;
 }
+
+.hover-card {
+  max-width: min(480px, 80vw);
+  padding: 8px 10px;
+  background: var(--chrome);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.cm-editor .cm-tooltip {
+  border: 0;
+  background: none;
+}
+.hover-card code {
+  font: 12px var(--mono);
+}
+.hover-card p {
+  margin: 6px 0 0;
+  white-space: pre-line;
+}
+.quick-fix {
+  margin: 6px;
+  padding: 5px 10px;
+  background: var(--accent);
+  color: var(--workspace);
+  border: 0;
+  border-radius: 4px;
+  font-weight: 600;
+  cursor: pointer;
+}

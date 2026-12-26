@@ -2,7 +2,7 @@
 import {
   EditorView, EditorState, EditorSelection, Compartment, Annotation, Decoration, ViewPlugin,
   MatchDecorator, RangeSet, GutterMarker, gutterLineClass, keymap, lineNumbers,
-  highlightActiveLine, drawSelection, rectangularSelection, highlightSelectionMatches, history, historyKeymap,
+  highlightActiveLine, hoverTooltip, drawSelection, rectangularSelection, highlightSelectionMatches, history, historyKeymap,
   defaultKeymap, indentWithTab, indentUnit, bracketMatching, foldGutter, foldKeymap,
   foldService, indentService, closeBrackets, closeBracketsKeymap, search, searchKeymap,
 } from "./vendor/codemirror.js";
@@ -38,6 +38,20 @@ export function createEditor(parent, tokens) {
     access = new Compartment(), extras = new Compartment(), errors = new Compartment();
   let zon = false, numbers = true, unit = "    ", tabSize = 4, disabled = false, readOnly = false;
   let errorKey = "";
+  let hover = () => null;
+  const hoverCard = hoverTooltip(async (view, pos) => {
+    const info = await hover(pos);
+    return info && {
+      pos: info.from, end: info.to, above: true,
+      create() {
+        const dom = document.createElement("div");
+        dom.className = "hover-card";
+        dom.append(Object.assign(document.createElement("code"), { textContent: info.title }));
+        if (info.doc) dom.append(Object.assign(document.createElement("p"), { textContent: info.doc }));
+        return { dom };
+      },
+    };
+  });
   let wrap = false, activeLine = true, brackets = true, folding = true, matches = true;
 
   const emit = (type, extra) => {
@@ -71,7 +85,7 @@ export function createEditor(parent, tokens) {
     doc,
     extensions: [
       gutter.of(gutterConfig()), indent.of(indentConfig()), access.of(accessConfig()),
-      errors.of([]), extras.of(extrasConfig()), history(), drawSelection(), rectangularSelection(), bracketMatching(),
+      errors.of([]), extras.of(extrasConfig()), hoverCard, history(), drawSelection(), rectangularSelection(), bracketMatching(),
       braceFold, braceIndent, search({ top: true }), highlight(),
       EditorState.allowMultipleSelections.of(true),
       EditorState.languageData.of(() => [{ commentTokens: { line: "//" } }]),
@@ -121,6 +135,7 @@ export function createEditor(parent, tokens) {
     get selectionStart() { return view.state.selection.main.from; },
     get selectionEnd() { return view.state.selection.main.to; },
     setSelectionRange: select,
+    setHover(source) { hover = source; },
     setRangeText(text, from, to, mode) {
       change({ changes: { from, to, insert: text } });
       if (mode === "end") select(from + text.length);

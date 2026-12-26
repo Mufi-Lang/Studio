@@ -32,7 +32,7 @@ function fileUri(path) {
   return "file:///workspace/" + path.split("/").map(encodeURIComponent).join("/");
 }
 
-export async function runLanguageServer(module, { files, active, position, feature = "definition" }) {
+export async function runLanguageServer(module, { files, active, position, feature = "definition", options, extra }) {
   const activeUri = fileUri(active);
   const documents = position ? Object.entries(files) : [[active, files[active]]];
   const messages = [];
@@ -44,14 +44,14 @@ export async function runLanguageServer(module, { files, active, position, featu
       textDocument: { uri, languageId: "mufi", version: 1, text },
     }));
   }
-  if (position)
+  if (position || options)
     messages.push(packet(`textDocument/${feature}`, {
-      textDocument: { uri: activeUri }, position,
+      textDocument: { uri: activeUri }, ...(options ? { options } : { position, ...extra }),
     }, 2));
   const results = await session(module, messages, feature === "definition");
   const response = results.find(({ id }) => id === 2);
   if (feature !== "definition")
-    return { [feature]: response?.result };
+    return { [feature]: response?.result, error: response?.error?.message };
   let diagnostics = [];
   let definition = null;
   for (const response of results) {

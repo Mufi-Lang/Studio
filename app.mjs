@@ -1,3 +1,4 @@
+import { quickFixes, nextError, hoverInfo, applyText } from "./language.mjs";
 import { initEditorTools } from "./editor-tools.mjs";
 import { createEditor } from "./editor.mjs";
 import {
@@ -406,6 +407,7 @@ saveDirectoryButton.onclick = async () => {
   const id = projectId;
   const project = directoryProjects.get(id);
   if (!project || worker || project.saving) return;
+  if (preferences.formatOnSave) await formatActive();
   const changes = directoryChanges(project.saved, files);
   if (!changes.length) return;
   project.saving = true;
@@ -993,8 +995,37 @@ function openLiveDiagnostic(diagnostic, hovered = false) {
     { diagnostics: [diagnostic] },
     new Map([[path, source]]),
   );
+  for (const fix of quickFixes(source, diagnostic)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quick-fix";
+    button.textContent = `Fix: ${fix.title}`;
+    button.onclick = () => applyFix(source, fix);
+    livePanel.append(button);
+  }
   livePanel.hidden = false;
   positionLivePanel();
+}
+
+function applyFix(source, fix) {
+  // Offsets belong to the text that was analysed.
+  if (editor.value !== source || editor.readOnly) return;
+  editor.setRangeText(fix.text, fix.from, fix.to, "end");
+  editor.dispatchEvent(new Event("input"));
+  closeLiveDiagnostic();
+  editor.focus();
+}
+
+async function formatActive() {
+  const path = active, source = editor.value;
+  if (!wasm || worker || !path?.toLowerCase().endsWith(".mufi")) return;
+  const edits = await languageServer.format(path, source, {
+    tabSize: preferences.indentWidth,
+    insertSpaces: preferences.indentStyle !== "tabs",
+  });
+  // The server returns the whole document, or nothing when it cannot parse it.
+  if (edits?.length === 1 && active === path && editor.value === source)
+    applyText(editor, edits[0].newText);
 }
 
 function positionLivePanel() {
@@ -2354,13 +2385,109 @@ function renameFile(from, to) {
   selectFile(path);
 }
 
-initEditorTools({
+const picker = initEditorTools({
   editor,
   files: () => files,
   names: workspaceFiles,
   active: () => active,
   open: selectFile,
   rename: renameFile,
+});
+
+// An error's own popup takes priority over the symbol hover.
+editor.setHover((position) => {
+  const onError = liveDiagnostics?.diagnostics.some(({ primarySpan }) => {
+    const range = liveKey && diagnosticRange(liveKey.source, primarySpan);
+    return range && position >= range[0] && position <= range[1];
+  });
+  if (!active || onError) return null;
+  // The compiler knows the scope; the text search covers compilers without hover.
+  return serverHover(position).then((info) =>
+    info ?? hoverInfo(files, active, coreCompletions, position));
+});
+
+// Ask about the symbol at an offset; returns null if the editor moved on meanwhile.
+async function askSymbol(offset, feature, extra) {
+  const path = active, source = editor.value;
+  if (!wasm || !path?.toLowerCase().endsWith(".mufi")) return null;
+  const reply = await languageServer.symbol(
+    files, path, positionForOffset(source, offset), feature, extra);
+  if (active !== path || editor.value !== source) return null;
+  if (reply.error === "Method not found")
+    reply.error = "This compiler cannot do that yet. Select v0.13.0 in Settings.";
+  return { ...reply, path, source };
+}
+
+async function serverHover(offset) {
+  const reply = await askSymbol(offset, "hover");
+  const info = reply?.result;
+  if (!info) return null;
+  const [title, ...doc] = info.contents.value.split("\n\n");
+  const from = offsetForPosition(reply.source, info.range.start);
+  const to = offsetForPosition(reply.source, info.range.end);
+  return { from, to, title, doc: doc.join("\n\n") };
+}
+
+async function findReferences() {
+  const reply = await askSymbol(editor.selectionStart, "references",
+    { context: { includeDeclaration: true } });
+  if (!reply) return;
+  if (!reply.result?.length) return fail(reply.error ?? "No references for this symbol.");
+  const lines = reply.source.split("\n");
+  picker.show("Filter references", (query) => reply.result
+    .map(({ range }) => [`${reply.path}:${range.start.line + 1}  ${lines[range.start.line].trim()}`, () =>
+      editor.setSelectionRange(
+        offsetForPosition(reply.source, range.start),
+        offsetForPosition(reply.source, range.end))])
+    .filter(([label]) => label.toLowerCase().includes(query.toLowerCase())));
+}
+
+function renameSymbol() {
+  const cursor = editor.selectionStart, source = editor.value;
+  const word = (source.slice(0, cursor).match(/\w*$/)[0]) + source.slice(cursor).match(/^\w*/)[0];
+  if (!word || editor.readOnly) return;
+  picker.show("New name, then Enter", () => [], async (newName) => {
+    const reply = await askSymbol(cursor, "rename", { newName });
+    if (!reply) return;
+    if (reply.error || !reply.result) return fail(reply.error ?? "Could not rename.");
+    const [{ edits }] = reply.result.documentChanges;
+    let next = reply.source;
+    // Apply from the end so earlier offsets stay valid; one edit means one undo.
+    for (const { range, newText } of [...edits].reverse())
+      next = next.slice(0, offsetForPosition(reply.source, range.start)) + newText +
+        next.slice(offsetForPosition(reply.source, range.end));
+    applyText(editor, next);
+    editor.focus();
+  }, word);
+}
+
+editor.addEventListener("keydown", (event) => {
+  const action = event.key === "F2" ? renameSymbol
+    : event.key === "F12" && event.shiftKey ? findReferences : null;
+  if (!action) return;
+  event.preventDefault();
+  event.stopPropagation(); // F2 outside the editor still renames the file.
+  void action();
+});
+
+editor.addEventListener("keydown", (event) => {
+  if (!liveKey || liveKey.path !== active || liveKey.source !== editor.value) return;
+  const diagnostics = liveDiagnostics?.diagnostics ?? [];
+  if (event.key === "F8") {
+    event.preventDefault();
+    const at = nextError(liveKey.source, diagnostics, editor.selectionStart, event.shiftKey ? -1 : 1);
+    if (at !== undefined) editor.setSelectionRange(at, at);
+  } else if (event.key === "." && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    const lineOf = (n) => liveKey.source.slice(0, n).split("\n").length;
+    const line = lineOf(editor.selectionStart);
+    for (const diagnostic of diagnostics) {
+      const [fix] = quickFixes(liveKey.source, diagnostic);
+      // A missing ";" is reported on the next line but fixed on the previous one.
+      if (fix && (lineOf(fix.from) === line || diagnostic.primarySpan.line === line))
+        return applyFix(liveKey.source, fix);
+    }
+  }
 });
 
 await loadCompiler();

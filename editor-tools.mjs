@@ -88,4 +88,5 @@ export function initEditorTools({ editor, files, names, active, open, rename }) 
     event.preventDefault();
     action();
   });
+  return { show };
 }

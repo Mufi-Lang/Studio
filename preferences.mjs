@@ -26,6 +26,7 @@ export const preferenceDefaults = Object.freeze({
   autocomplete: true,
   signatureHelp: true,
   liveDiagnostics: true,
+  formatOnSave: false,
   wordWrap: false,
   activeLine: true,
   closeBrackets: true,
@@ -48,7 +49,7 @@ export function normalizePreferences(saved) {
     signatureHelp: typeof value.signatureHelp === "boolean" ? value.signatureHelp : defaults.signatureHelp,
     liveDiagnostics: typeof value.liveDiagnostics === "boolean" ? value.liveDiagnostics : defaults.liveDiagnostics,
     ...Object.fromEntries(
-      ["wordWrap", "activeLine", "closeBrackets", "codeFolding", "highlightMatches"].map((key) =>
+      ["wordWrap", "activeLine", "closeBrackets", "codeFolding", "highlightMatches", "formatOnSave"].map((key) =>
         [key, typeof value[key] === "boolean" ? value[key] : defaults[key]])),
     compilerVersion: /^\d+\.\d+\.\d+$/.test(value.compilerVersion)
       ? value.compilerVersion : defaults.compilerVersion,
