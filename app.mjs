@@ -1,3 +1,4 @@
+import { initFileTree } from "./project-actions.mjs";
 import { quickFixes, nextError, hoverInfo, applyText } from "./language.mjs";
 import { initEditorTools } from "./editor-tools.mjs";
 import { createEditor } from "./editor.mjs";
@@ -108,13 +109,16 @@ const tokenPattern = new RegExp(
 const zonTokenPattern =
   /(?<comment>\/\/[^\r\n]*)|(?<string>\\\\[^\r\n]*|"(?:\\[^]|[^"\\\r\n])*"?|'(?:\\[^]|[^'\\\r\n])*')|(?<field>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*")(?=\s*=))|(?<tag>\.(?:[A-Za-z_][\w]*|@"(?:\\[^]|[^"\\])*"))|(?<keyword>\b(?:true|false|null|inf|nan)\b)|(?<number>-?\b(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]?[\d_]+)?|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?)\b)/g;
 // Declared early: preferences configure the editor as soon as they load.
-const editor = createEditor(document.querySelector("#editor"), (zon) => zon
+const editorTokens = (zon) => zon
   ? { pattern: zonTokenPattern,
       className: (m) => `token-${Object.keys(m.groups).find((k) => m.groups[k] !== undefined)}` }
   : { pattern: tokenPattern,
       className: ([t]) => t.startsWith("//") ? "token-comment" : t.startsWith('"') ? "token-string"
-        : /^\d/.test(t) ? "token-number" : keywords.has(t) ? "token-keyword" : "token-call" });
+        : /^\d/.test(t) ? "token-number" : keywords.has(t) ? "token-keyword" : "token-call" };
+const editor = createEditor(document.querySelector("#editor"), editorTokens);
+const sideEditor = createEditor(document.querySelector("#split-editor"), editorTokens);
 let preferences = preferenceDefaults;
+let sidePath, sideShown;
 try {
   preferences = normalizePreferences(
     JSON.parse(localStorage.getItem(preferenceKey)),
@@ -593,6 +597,8 @@ function viewFiles() {
       const label = document.createElement("summary");
       const nested = document.createElement("ul");
       label.textContent = name;
+      label.dataset.path = path;
+      label.draggable = true;
       nested.className = "folder-files";
       nested.append(...render(folder, path));
       fold.open = !collapsedFolders.has(path);
@@ -609,6 +615,8 @@ function viewFiles() {
       button.className = "file";
       button.textContent = path.split("/").at(-1);
       button.title = path;
+      button.dataset.path = path;
+      button.draggable = true;
       button.dataset.type = path.split(".").at(-1);
       button.setAttribute("aria-current", String(path === active));
       button.onclick = () => selectFile(path);
@@ -691,6 +699,7 @@ function selectFile(name) {
     : "No file open";
   viewFiles();
   viewTabs();
+  viewSplit();
   updateEntry();
   updatePosition();
   updateUndo();
@@ -1603,6 +1612,7 @@ function acceptCompletion(index) {
 editor.addEventListener("input", (event) => {
   if (!active) return;
   files.set(active, editor.value);
+  if (sidePath === active) viewSplit();
   save();
   updatePosition();
   if (insertingCompletion) return;
@@ -1703,7 +1713,7 @@ function applyPreferences() {
   const style = document.documentElement.style;
   style.setProperty("--editor-font-size", `${preferences.fontSize}px`);
   style.setProperty("--editor-tab-size", preferences.indentWidth);
-  editor.configure({
+  const editorOptions = {
     numbers: preferences.lineNumbers,
     wrap: preferences.wordWrap,
     activeLine: preferences.activeLine,
@@ -1712,7 +1722,9 @@ function applyPreferences() {
     matches: preferences.highlightMatches,
     tabSize: preferences.indentWidth,
     unit: preferences.indentStyle === "tabs" ? "\t" : " ".repeat(preferences.indentWidth),
-  });
+  };
+  editor.configure(editorOptions);
+  sideEditor.configure(editorOptions);
   for (const field of preferenceFields) {
     const value = preferences[field.dataset.preference];
     if (field.type === "radio") field.checked = field.value === value;
@@ -2370,19 +2382,72 @@ quickDocsButton.onclick = () => {
   else buildDocs();
 };
 
+// Moves a file, or every file in a folder when `from` ends in "/".
 function renameFile(from, to) {
-  const path = normalizePath(to);
+  const folder = from.endsWith("/");
+  const path = normalizePath(folder ? to.replace(/\/$/, "") : to) + (folder ? "/" : "");
   if (path === from) return;
   if (worker) throw new Error("Stop the running script first.");
-  if (path === "log.txt") throw new Error("The Output panel manages log.txt.");
-  if (directoryProjects.has(projectId)) validateDirectoryPath(path);
-  if (files.has(path) || [...files.keys()].some((other) =>
-    other !== from && (other.startsWith(path + "/") || path.startsWith(other + "/"))))
-    throw new Error("That path is already in use.");
-  files = new Map([...files].map(([name, text]) => [name === from ? path : name, text]));
-  openFiles = openFiles.map((name) => (name === from ? path : name));
-  if (entry === from) entry = path;
-  selectFile(path);
+  if (folder && path.startsWith(from)) throw new Error("A folder cannot move into itself.");
+  const moved = new Map([...files.keys()]
+    .filter((name) => (folder ? name.startsWith(from) : name === from))
+    .map((name) => [name, folder ? path + name.slice(from.length) : path]));
+  const kept = [...files.keys()].filter((name) => !moved.has(name));
+  for (const next of moved.values()) {
+    if (next === "log.txt") throw new Error("The Output panel manages log.txt.");
+    if (directoryProjects.has(projectId)) validateDirectoryPath(next);
+    if (kept.some((other) =>
+      other === next || other.startsWith(next + "/") || next.startsWith(other + "/")))
+      throw new Error("That path is already in use.");
+  }
+  const renamed = (name) => moved.get(name) ?? name;
+  files = new Map([...files].map(([name, text]) => [renamed(name), text]));
+  openFiles = openFiles.map(renamed);
+  if (entry) entry = renamed(entry);
+  selectFile(renamed(active));
+}
+
+let replaced;
+
+function replaceInProject(query, replacement) {
+  if (worker) throw new Error("Stop the running script first.");
+  replaced = [];
+  for (const [name, text] of files) {
+    if (name === "log.txt" || !text.includes(query)) continue;
+    const next = text.split(query).join(replacement);
+    files.set(name, next);
+    replaced.push({ projectId, name, text, next });
+  }
+  selectFile(active);
+  $("#result").textContent = `Replaced in ${replaced.length} file(s)`;
+}
+
+// Restores only files that have not been edited since the replacement.
+function undoReplace() {
+  let count = 0;
+  for (const change of replaced ?? []) {
+    if (change.projectId !== projectId || files.get(change.name) !== change.next) continue;
+    files.set(change.name, change.text);
+    count++;
+  }
+  replaced = undefined;
+  selectFile(active);
+  $("#result").textContent = `Restored ${count} file(s)`;
+}
+
+function deletePath(path) {
+  if (worker) return;
+  if (!path.endsWith("/")) {
+    pendingDelete = path;
+    $("#delete-path").textContent = path;
+    deleteDialog.showModal();
+    return;
+  }
+  const inside = [...files.keys()].filter((name) => name.startsWith(path));
+  if (!confirm(`Delete ${path} and its ${inside.length} file(s)? This cannot be undone.`)) return;
+  for (const name of inside) files.delete(name);
+  openFiles = openFiles.filter((name) => files.has(name));
+  selectFile(files.has(active) ? active : openFiles.at(-1));
 }
 
 const picker = initEditorTools({
@@ -2392,6 +2457,22 @@ const picker = initEditorTools({
   active: () => active,
   open: selectFile,
   rename: renameFile,
+  replaceAll: replaceInProject,
+  undoReplace,
+});
+
+initFileTree({
+  tree: $(".sidebar"),
+  newFile(folder) {
+    $("#new-file").click();
+    $("#new-path").value = folder;
+  },
+  rename: (from) => picker.show("New path, then Enter", () => [],
+    (to) => renameFile(from, to), from.replace(/\/$/, "")),
+  remove: deletePath,
+  move: renameFile,
+  openSide: openSplit,
+  report: fail,
 });
 
 // An error's own popup takes priority over the symbol hover.
@@ -2488,6 +2569,58 @@ editor.addEventListener("keydown", (event) => {
         return applyFix(liveKey.source, fix);
     }
   }
+});
+
+// The second pane: highlighting and editing only; language tools follow the main pane.
+function viewSplit() {
+  if (!sidePath) return;
+  const names = workspaceFiles().filter((name) => name !== "log.txt");
+  if (!names.includes(sidePath)) sidePath = names.includes(active) ? active : names[0];
+  if (!sidePath) return closeSplit();
+  $("#split-file").replaceChildren(...names.map((name) => new Option(name, name)));
+  $("#split-file").value = sidePath;
+  sideEditor.setLanguage(sidePath.toLowerCase().endsWith(".zon"));
+  const text = files.get(sidePath);
+  if (sideShown !== sidePath) sideEditor.value = text; // a new file gets its own undo history
+  else applyText(sideEditor, text);
+  sideShown = sidePath;
+}
+
+function openSplit(path = active) {
+  if (!path) return;
+  sidePath = path;
+  $("#split-pane").hidden = false;
+  $("#toggle-split").setAttribute("aria-pressed", "true");
+  viewSplit();
+  sideEditor.focus();
+}
+
+function closeSplit() {
+  sidePath = sideShown = undefined;
+  $("#split-pane").hidden = true;
+  $("#toggle-split").setAttribute("aria-pressed", "false");
+}
+
+sideEditor.addEventListener("input", () => {
+  if (!sidePath || sideEditor.value === files.get(sidePath)) return;
+  files.set(sidePath, sideEditor.value);
+  // The main pane's input handler saves and refreshes diagnostics.
+  if (sidePath === active) applyText(editor, sideEditor.value);
+  else save();
+});
+$("#split-file").onchange = (event) => openSplit(event.target.value);
+$("#split-close").onclick = closeSplit;
+$("#toggle-split").onclick = () => (sidePath ? closeSplit() : openSplit());
+// Swap the panes' files, so the side file gets completions and diagnostics.
+$("#split-swap").onclick = () => {
+  const [main, side] = [active, sidePath];
+  sidePath = main;
+  selectFile(side);
+};
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "\\" || !(event.ctrlKey || event.metaKey) || document.querySelector("dialog[open]")) return;
+  event.preventDefault();
+  $("#toggle-split").click();
 });
 
 await loadCompiler();

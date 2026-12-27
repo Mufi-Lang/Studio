@@ -1,5 +1,5 @@
 // Project navigation: quick open, commands, search, symbols and rename.
-export function initEditorTools({ editor, files, names, active, open, rename }) {
+export function initEditorTools({ editor, files, names, active, open, rename, replaceAll, undoReplace }) {
   const reveal = (from, to = from) => {
     editor.focus();
     editor.setSelectionRange(from, to);
@@ -50,11 +50,12 @@ export function initEditorTools({ editor, files, names, active, open, rename }) 
     ["Run", "#run"], ["Stop", "#stop"], ["Build docs", "#build-docs"],
     ["Format project", "#format-project"], ["New file", "#new-file"],
     ["New project", "#new-project"], ["Toggle output", "#toggle-dock"],
-    ["Settings", "#settings"],
+    ["Settings", "#settings"], ["Split editor", "#toggle-split"],
   ].filter(([n]) => has(n, q))
     .map(([n, id]) => [n, () => document.querySelector(id).click()])
     .concat([["Rename or move file", renameFile], ["Search in project", searchAll],
-      ["Go to symbol", symbols]].filter(([n]) => has(n, q))));
+      ["Go to symbol", symbols], ["Replace in project", replaceProject],
+      ["Undo project replace", undoReplace]].filter(([n]) => has(n, q))));
   const searchAll = () => show("Search in project", (q) => !q ? [] :
     names().flatMap((name) => {
       let offset = 0;
@@ -68,6 +69,17 @@ export function initEditorTools({ editor, files, names, active, open, rename }) 
         }]];
       });
     }));
+  // Ask what to find, then what to put there. Matching is exact and case-sensitive.
+  const replaceProject = () => setTimeout(() => {
+    const matches = (q) => !q ? [] : names().flatMap((name) =>
+      files().get(name).split("\n").flatMap((line, i) =>
+        line.includes(q) ? [[`${name}:${i + 1}  ${line.trim()}`, () => open(name)]] : []));
+    show("Find in project (exact case), then Enter", matches, (query) => {
+      if (!matches(query).length) throw new Error("No matches.");
+      setTimeout(() => show(`Replace "${query}" with, then Enter`, () => matches(query),
+        (replacement) => replaceAll(query, replacement)));
+    });
+  });
   const symbols = () => show("Go to symbol", (q) =>
     [...editor.value.matchAll(/^[ \t]*(?:pub\s+)?(?:fun|class)\s+(\w+)/gm)]
       .filter((m) => has(m[1], q))
@@ -82,8 +94,8 @@ export function initEditorTools({ editor, files, names, active, open, rename }) 
     const key = event.key.toLowerCase();
     const action = event.key === "F2" ? renameFile
       : !mod || event.altKey ? null
-      : event.shiftKey ? { p: commands, h: searchAll, o: symbols }[key]
-      : { p: quickOpen }[key];
+      : event.shiftKey ? { h: searchAll, o: symbols }[key]
+      : { p: quickOpen, k: event.defaultPrevented ? null : commands }[key];
     if (!action || document.querySelector("dialog[open]")) return;
     event.preventDefault();
     action();
