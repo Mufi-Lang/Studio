@@ -563,9 +563,12 @@ function updatePosition() {
 }
 
 function updateGutter() {
-  editor.setErrorLines(new Set(
-    liveDiagnostics?.diagnostics.map(({ primarySpan }) => primarySpan.line),
-  ));
+  const lines = new Map();
+  for (const { primarySpan, severity } of liveDiagnostics?.diagnostics ?? []) {
+    if (lines.get(primarySpan.line) !== "error")
+      lines.set(primarySpan.line, severity);
+  }
+  editor.setDiagnosticLines(lines);
 }
 
 function workspaceFiles() {
@@ -823,7 +826,13 @@ function showStructuredDiagnostics(panel, report, sourceFiles) {
       row.append(location);
     }
     const message = document.createElement("span");
-    message.textContent = diagnostic.message;
+    if (diagnostic.severity === "warning") {
+      const label = document.createElement("span");
+      label.className = "diagnostic-warning-label";
+      label.textContent = "Warning: ";
+      message.append(label);
+    }
+    message.append(diagnostic.message);
     row.append(message);
     if (range) row.append(diagnosticExcerpt(source, range));
     for (const suggestion of diagnostic.suggestions ?? []) {
@@ -913,9 +922,15 @@ async function refreshLiveDiagnostics() {
 }
 
 function renderLiveDiagnostics() {
-  const count = liveDiagnostics?.diagnostics.length ?? 0;
-  liveErrorCount.hidden = count === 0;
-  liveErrorCount.textContent = count === 1 ? "1 error" : `${count} errors`;
+  const diagnostics = liveDiagnostics?.diagnostics ?? [];
+  const warnings = diagnostics.filter(({ severity }) => severity === "warning").length;
+  const errors = diagnostics.length - warnings;
+  liveErrorCount.hidden = diagnostics.length === 0;
+  liveErrorCount.classList.toggle("warnings-only", warnings > 0 && errors === 0);
+  liveErrorCount.textContent = [
+    errors && `${errors} ${errors === 1 ? "error" : "errors"}`,
+    warnings && `${warnings} ${warnings === 1 ? "warning" : "warnings"}`,
+  ].filter(Boolean).join(", ");
   closeLiveDiagnostic();
   updateGutter();
   positionLiveDiagnostics();
@@ -957,6 +972,7 @@ function positionLiveDiagnostics() {
       });
       const mark = document.createElement("span");
       mark.className = "diagnostic-squiggle";
+      mark.classList.toggle("diagnostic-warning-squiggle", diagnostic.severity === "warning");
       mark.style.left = `${left - bounds.left}px`;
       mark.style.top = `${rect.bottom - bounds.top - 3}px`;
       mark.style.width = `${width}px`;

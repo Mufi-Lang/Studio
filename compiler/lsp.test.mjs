@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { liveDiagnosticReport, parseDiagnostics } from "../diagnostics.mjs";
+import { quickFixes } from "../language.mjs";
 import { runMufi } from "../runtime.mjs";
 import { readStdlib, runLanguageServer } from "../lsp-session.mjs";
 
@@ -46,6 +47,7 @@ test("live and run errors carry the same source span and compiler suggestions", 
   assert.deepEqual(live.diagnostics, compiler.diagnostics.map((item) => ({
     code: item.code,
     message: item.message,
+    severity: item.severity,
     phase: item.phase,
     primarySpan: item.primarySpan,
     suggestions: item.suggestions.map((suggestion) =>
@@ -97,4 +99,54 @@ test("Studio requests completions and parameter hints from unsaved project files
   });
   assert.equal(signature.signatureHelp.signatures[0].label, "combine(left, right)");
   assert.equal(signature.signatureHelp.activeParameter, 1);
+});
+
+test("live diagnostics preserve lint warning severity and source spans", async () => {
+  const active = "src/main.mufi";
+  const source = 'import math as unused;\nfun demo() { var ignored = 1; return; print 2; }';
+  const outcome = await runLanguageServer(module, { active, files: { [active]: source } });
+  assert.equal(outcome.diagnostics.length, 3);
+  assert.ok(outcome.diagnostics.every(({ severity }) => severity === 2));
+
+  const report = liveDiagnosticReport(outcome, active, source);
+  assert.ok(report.diagnostics.every(({ severity }) => severity === "warning"));
+  const byCode = Object.fromEntries(report.diagnostics.map((entry) => [entry.code, entry.primarySpan]));
+  assert.equal(source.slice(byCode.UNUSED_IMPORT.startByte, byCode.UNUSED_IMPORT.endByte), "unused");
+  assert.equal(source.slice(byCode.UNUSED_VARIABLE.startByte, byCode.UNUSED_VARIABLE.endByte), "ignored");
+  assert.equal(source.slice(byCode.UNREACHABLE_CODE.startByte, byCode.UNREACHABLE_CODE.endByte), "print");
+});
+
+test("Studio applies lint edits from WASM diagnostics and withholds unsafe edits", async () => {
+  const active = "src/main.mufi";
+  const check = async (source) => liveDiagnosticReport(
+    await runLanguageServer(module, { active, files: { [active]: source } }), active, source,
+  ).diagnostics;
+  const lines = [
+    'from math import sin, cos;',
+    'print cos(1);',
+    'fun demo() { print "😀"; var unused = 1; }',
+  ];
+  let source = lines.join("\n");
+  for (const [code, expected] of [["UNUSED_VARIABLE", "_unused"], ["UNUSED_IMPORT", ""]]) {
+    const diagnostic = (await check(source)).find((entry) => entry.code === code);
+    const fixes = quickFixes(source, diagnostic);
+    assert.equal(fixes.length, 1);
+    const [{ from, to, text }] = fixes;
+    assert.equal(text, expected);
+    source = source.slice(0, from) + text + source.slice(to);
+  }
+  assert.ok(source.includes("from math import cos;"));
+  assert.ok(source.includes('print "😀"; var _unused'));
+  assert.deepEqual(await check(source), []);
+
+  source = [
+    'import "setup.mufi" as setup;',
+    'from math import tan;',
+    'from math import sin, /# keep #/ cos;',
+    'print cos(1);',
+    'fun demo() { var collision = 1; var _collision = 2; var written = 1; written = 2; }',
+  ].join("\n");
+  const warnings = await check(source);
+  assert.equal(warnings.length, 5);
+  for (const warning of warnings) assert.deepEqual(quickFixes(source, warning), []);
 });

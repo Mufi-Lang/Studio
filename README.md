@@ -52,8 +52,10 @@ with the same `.mufiproject` file.
 ### Live compiler diagnostics
 
 Studio runs `mufiz lsp` in a worker using the bundled WASI compiler.
-Studio underlines errors while you edit. Hover an underline or click the
-status-bar error count to see a source excerpt and compiler suggestions. Go to Definition can
+Studio underlines errors while you edit. The bundled Hawk development compiler
+(v0.13.0) also shows lint warnings for unused local bindings, unused imports,
+and unreachable code. Hover an underline or click the status-bar diagnostic
+count to see a source excerpt and compiler suggestions. Go to Definition can
 follow imports into unsaved project files. Studio's
 project index provides autocomplete. The web and desktop editions share
 the same language server and compiler.

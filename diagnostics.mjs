@@ -83,14 +83,15 @@ export function diagnosticRange(source, span) {
 export function liveDiagnosticReport(outcome, path, source) {
   return {
     error: outcome.error,
-    diagnostics: (outcome.diagnostics ?? []).map(({ code, message, range, data }) => {
+    diagnostics: (outcome.diagnostics ?? []).map(({ code, message, range, data, severity }) => {
       const start = offsetForPosition(source, range?.start);
       const end = offsetForPosition(source, range?.end);
       const bytesAt = (offset) => encoder.encode(source.slice(0, offset)).length;
       return {
         code: data?.code ?? code,
         message: data?.message ?? message,
-        phase: "compile",
+        severity: severity === 2 || data?.severity === "warning" ? "warning" : "error",
+        phase: data?.phase ?? "compile",
         primarySpan: {
           path,
           line: data?.line ?? (range?.start ? range.start.line + 1 : null),

@@ -803,7 +803,7 @@ select option {
   color: inherit;
 }
 .cm-editor .cm-gutterElement.diagnostic-gutter-line {
-  color: #ff7b72;
+  color: var(--danger);
   font-weight: 700;
 }
 #completions,
@@ -1491,6 +1491,15 @@ dialog .actions {
   height: 3px;
   border-radius: 2px;
   background: var(--danger);
+}
+.diagnostic-warning-squiggle {
+  background: var(--warning);
+}
+.cm-editor .cm-gutterElement.diagnostic-warning-gutter-line,
+#live-error-count.warnings-only,
+.diagnostic-warning-label {
+  color: var(--warning);
+  font-weight: 700;
 }
 #live-diagnostics {
   position: absolute;

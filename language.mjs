@@ -9,7 +9,7 @@ export function quickFixes(source, diagnostic) {
   return (diagnostic.suggestions ?? [])
     .filter((s) => typeof s.fix === "string" && s.edit)
     .map((s) => ({
-      title: `${s.message} (${JSON.stringify(s.fix)})`,
+      title: s.fix ? `${s.message} (${JSON.stringify(s.fix)})` : s.message,
       from: at(s.edit.start), to: at(s.edit.end), text: s.fix,
     }));
 }

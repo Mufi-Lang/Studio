@@ -37,7 +37,7 @@ export function createEditor(parent, tokens) {
   const gutter = new Compartment(), indent = new Compartment(),
     access = new Compartment(), extras = new Compartment(), errors = new Compartment();
   let zon = false, numbers = true, unit = "    ", tabSize = 4, disabled = false, readOnly = false;
-  let errorKey = "";
+  let diagnosticKey = "";
   let hover = () => null;
   const hoverCard = hoverTooltip(async (view, pos) => {
     const info = await hover(pos);
@@ -131,7 +131,7 @@ export function createEditor(parent, tokens) {
     focus: () => view.focus(),
     get value() { return view.state.doc.toString(); },
     // Setting the value opens a document, so it starts a fresh undo history.
-    set value(text) { errorKey = ""; view.setState(createState(text)); },
+    set value(text) { diagnosticKey = ""; view.setState(createState(text)); },
     get selectionStart() { return view.state.selection.main.from; },
     get selectionEnd() { return view.state.selection.main.to; },
     setSelectionRange: select,
@@ -168,16 +168,22 @@ export function createEditor(parent, tokens) {
       if (isZon === zon) return;
       zon = isZon;
       const { anchor, head } = view.state.selection.main;
+      diagnosticKey = "";
       view.setState(createState(api.value));
       select(anchor, head);
     },
-    setErrorLines(lines) {
-      const valid = [...lines].filter((n) => n >= 1 && n <= view.state.doc.lines).sort((x, y) => x - y);
-      if (valid.join() === errorKey) return;
-      errorKey = valid.join();
-      const marker = new (class extends GutterMarker { elementClass = "diagnostic-gutter-line"; })();
+    setDiagnosticLines(lines) {
+      const valid = [...lines].filter(([line]) => line >= 1 && line <= view.state.doc.lines)
+        .sort(([left], [right]) => left - right);
+      const key = valid.join();
+      if (key === diagnosticKey) return;
+      diagnosticKey = key;
+      const markers = {
+        error: new (class extends GutterMarker { elementClass = "diagnostic-gutter-line"; })(),
+        warning: new (class extends GutterMarker { elementClass = "diagnostic-warning-gutter-line"; })(),
+      };
       change({ effects: errors.reconfigure(gutterLineClass.of(
-        RangeSet.of(valid.map((n) => marker.range(view.state.doc.line(n).from))))) });
+        RangeSet.of(valid.map(([line, severity]) => markers[severity].range(view.state.doc.line(line).from))))) });
     },
   };
   return api;
